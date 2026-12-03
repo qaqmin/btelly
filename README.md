@@ -29,7 +29,7 @@
 > The project has fully migrated to the new account **[qaqmin](https://github.com/qaqmin/btelly)**;
 > the Codeberg mirror (min09577/btelly) keeps syncing as a backup channel.
 > The in-app update check supports **dual-channel detection across GitHub / Codeberg**, automatically picking the newest version;
-> the signing key is unchanged, so over-the-top updates stay seamless.
+> 🔑 **v3.3.0 Signing Key Notice (2026-12-03)**: starting from `v3.3.0`, BTelly uses a new dedicated release signing key (`btelly_qaqmin`). **When upgrading from `v3.2.0` or earlier, please uninstall the previous version first before installing `v3.3.0`; all future releases after `v3.3.0` can be installed directly over the top.**
 
 ---
 

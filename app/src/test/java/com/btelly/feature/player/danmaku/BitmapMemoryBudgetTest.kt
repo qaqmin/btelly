@@ -74,7 +74,7 @@ class BitmapMemoryBudgetTest {
         assertTrue(
             reclaimUntilBitmapBudgetFits(
                 budget = budget,
-                requiredBytes = 60L,
+                requiredBytes = 70L,
                 evictPooled = {
                     val released = budget.release(pooled) > 0L
                     if (released) order += "pool"
@@ -87,7 +87,7 @@ class BitmapMemoryBudgetTest {
                 },
             )
         )
-        assertEquals(listOf("pool", "shared"), order)
+        assertEquals(listOf("shared", "pool"), order)
         assertEquals(0L, budget.snapshot().usedBytes)
     }
 

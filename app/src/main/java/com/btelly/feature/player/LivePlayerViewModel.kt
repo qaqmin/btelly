@@ -240,6 +240,17 @@ class LivePlayerViewModel(
         _playUrl.value = lines[index].url
     }
 
+    /** 容错轮换至下一条备用直播 CDN 线路；无备用线路时返回 false。 */
+    fun switchToNextLine(): Boolean {
+        val lines = _lines.value
+        if (lines.size < 2) return false
+        val nextIndex = (_selectedLineIndex.value + 1) % lines.size
+        _selectedLineIndex.value = nextIndex
+        _playUrl.value = lines[nextIndex].url
+        AppLog.i(TAG, "auto switch live line -> index=$nextIndex name=${lines[nextIndex].name}")
+        return true
+    }
+
     fun refreshLiveStream(roomId: Long) {
         viewModelScope.launch {
             _error.value = null

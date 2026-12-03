@@ -28,16 +28,21 @@
         android:visibility="gone" />
 
     <TextClock
-        android:textSize="@dimen/px50"
+        android:textSize="@dimen/px40"
         android:textStyle="bold"
         android:textColor="@color/white"
+        android:background="@drawable/transparent_black_bg"
+        android:paddingStart="@dimen/px15"
+        android:paddingEnd="@dimen/px15"
+        android:paddingTop="@dimen/px6"
+        android:paddingBottom="@dimen/px6"
         android:layout_gravity="end|top"
         android:id="@+id/text_clock"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/px30"
-        android:layout_marginRight="@dimen/px50"
+        android:layout_marginTop="@dimen/px24"
+        android:layout_marginRight="@dimen/px36"
         android:shadowColor="@color/black"
-        android:shadowRadius="7"
-        android:layout_marginEnd="@dimen/px50" />
+        android:shadowRadius="4"
+        android:layout_marginEnd="@dimen/px36" />
 </FrameLayout>

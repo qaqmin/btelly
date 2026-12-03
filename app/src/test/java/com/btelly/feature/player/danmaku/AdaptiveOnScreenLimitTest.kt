@@ -77,8 +77,9 @@ class AdaptiveOnScreenLimitTest {
     @Test
     fun shrinksAfterConsecutiveLowFpsWindowsWhenActHigh() {
         val c = AdaptiveOnScreenLimit(SEED, FLOOR, CEILING, REFRESH)
-        assertNull(feedWindow(c, SLOW_INTERVAL, act = (SEED * 0.8).toInt()))
+        // v3.1.1 起降档即时生效：单次低帧率且高同屏窗口立即下调一个步长
         assertEquals(SEED - 32, feedWindow(c, SLOW_INTERVAL, act = (SEED * 0.8).toInt()))
+        assertEquals(FLOOR, feedWindow(c, SLOW_INTERVAL, act = ((SEED - 32) * 0.8).toInt()))
     }
 
     @Test
@@ -113,12 +114,14 @@ class AdaptiveOnScreenLimitTest {
     @Test
     fun staleWindowAfterPauseDoesNotAdjust() {
         val c = AdaptiveOnScreenLimit(SEED, FLOOR, CEILING, REFRESH)
-        assertNull(feedWindow(c, SLOW_INTERVAL, act = SEED))
+        // 先喂满一个健康窗口累积升档连击（尚未触发升档），暂停后连击应被清空
+        assertNull(feedWindow(c, FAST_INTERVAL, act = SEED))
+        assertEquals(SEED, c.limit)
         // 超长间隔（暂停）：陈旧窗口只重置不判定
         skip(60_000L)
         assertNull(c.onFrame(wallNowMs = cursor, activeCount = SEED, clockAdvanced = false))
         cursor += 16
-        assertNull(feedWindow(c, SLOW_INTERVAL, act = SEED))
+        assertNull(feedWindow(c, FAST_INTERVAL, act = SEED))
         assertEquals(SEED, c.limit)
     }
 

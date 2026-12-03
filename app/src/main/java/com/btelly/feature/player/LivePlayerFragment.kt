@@ -69,6 +69,7 @@ class LivePlayerFragment : Fragment() {
     private var roomId: Long = 0L
     private var retryCount = 0
     private var isRetrying = false
+    private var lockedFallbackEngine: LiveEngineTarget? = null
 
     private val playerListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
@@ -84,7 +85,7 @@ class LivePlayerFragment : Fragment() {
                 viewLifecycleOwner.lifecycleScope.launch {
                     delay(delayMs)
                     if (_binding == null) return@launch
-                    val needRebuild = when (error.errorCode) {
+                    val isDecodeOrTimeout = when (error.errorCode) {
                         PlaybackException.ERROR_CODE_DECODING_FAILED,
                         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
                         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
@@ -93,8 +94,40 @@ class LivePlayerFragment : Fragment() {
                         PlaybackException.ERROR_CODE_TIMEOUT -> true
                         else -> false
                     }
-                    if (needRebuild) rebuildPlayer()
-                    viewModel.retryLiveStream(roomId)
+                    val currentEngine = if (player is IjkPlayerEngine) {
+                        LiveEngineTarget.IJK
+                    } else {
+                        LiveEngineTarget.EXO
+                    }
+                    val currentUrl = viewModel.playUrl.value.orEmpty()
+                    val decision = LiveEngineRoutingPolicy.decideRecovery(
+                        currentEngine = currentEngine,
+                        isHevc = LiveEngineRoutingPolicy.isHevcLiveUrl(currentUrl),
+                        retryAttempt = retryCount,
+                        hasAlternativeLine = viewModel.lines.value.size >= 2,
+                        isDecodeOrTimeoutError = isDecodeOrTimeout,
+                    )
+                    if (decision.lockFallbackEngine) {
+                        lockedFallbackEngine = decision.nextEngine
+                    }
+                    val wantIjk = decision.nextEngine == LiveEngineTarget.IJK
+                    AppLog.w(
+                        TAG,
+                        "live recovery attempt=$retryCount current=$currentEngine next=${decision.nextEngine} " +
+                            "switchLine=${decision.switchToNextLine} rebuild=${decision.needRebuildPlayer} " +
+                            "lockFallback=${decision.lockFallbackEngine}",
+                    )
+                    if (decision.needRebuildPlayer || (player is IjkPlayerEngine) != wantIjk) {
+                        rebuildPlayer(useIjk = wantIjk)
+                    }
+                    val switchedLine = if (decision.switchToNextLine) {
+                        viewModel.switchToNextLine()
+                    } else {
+                        false
+                    }
+                    if (!switchedLine) {
+                        viewModel.retryLiveStream(roomId)
+                    }
                     isRetrying = false
                 }
             } else {
@@ -221,9 +254,9 @@ class LivePlayerFragment : Fragment() {
                     }
                 }
         }.also {
-            if (it is ExoPlayer) {
-                it.addListener(playerListener)
-            }
+            // ExoPlayer 与 IjkPlayerEngine 均实现 Player 接口，必须统一注册监听，
+            // 否则 Ijk 看门狗超时与解码报错无法触发上层自动切线/跨核降级重试链。
+            it.addListener(playerListener)
         }
         binding.playerView.setPlayer(player)
         binding.playerView.setControllerAutoShow(true)
@@ -254,6 +287,8 @@ class LivePlayerFragment : Fragment() {
 
             override fun onRefresh() {
                 if (roomId > 0) {
+                    lockedFallbackEngine = null
+                    retryCount = 0
                     Toast.makeText(requireContext(), "正在刷新", Toast.LENGTH_SHORT).show()
                     viewModel.refreshLiveStream(roomId)
                 }
@@ -275,10 +310,14 @@ class LivePlayerFragment : Fragment() {
             override fun onVideoCodecChange(codec: com.btelly.model.video.quality.VideoCodecEnum) {}
             override fun onAspectRatioChange(ratio: Int) {}
             override fun onLiveQualityChange(qn: Int) {
+                lockedFallbackEngine = null
+                retryCount = 0
                 viewModel.switchQuality(qn)
             }
 
             override fun onLiveLineChange(index: Int) {
+                lockedFallbackEngine = null
+                retryCount = 0
                 viewModel.switchLine(index)
             }
         })
@@ -347,14 +386,25 @@ class LivePlayerFragment : Fragment() {
                     // - AVC 原画（qn>=10000）走 ijk：ExoPlayer 的 AVC progressive-live 60fps
                     //   路径实测仅 8~10fps（丢帧追同步），ijk 同解码器 ~50fps。
                     // - 蓝光/超清是平台降帧的 30fps 流，走 ExoPlayer（同步、无停顿）。
-                    val isHevc = it.contains("codec=1", true) ||
-                        it.contains("prohevc", true) ||
-                        it.contains("hevc", true)
-                    val wantIjk = !isHevc &&
-                        (viewModel.selectedQuality.value?.qn ?: 0) >= ORIGIN_QUALITY_QN
+                    val compatMode = com.btelly.feature.player.settings.PlayerSettingsStore
+                        .load(requireContext()).hardwareCompatMode
+                    val hwProfile = com.btelly.core.common.media.DeviceHardwareProfile.resolve(compatMode)
+                    val selectedQn = viewModel.selectedQuality.value?.qn ?: 0
+                    val targetEngine = LiveEngineRoutingPolicy.selectEngine(
+                        url = it,
+                        qualityQn = selectedQn,
+                        profile = hwProfile,
+                        lockedFallbackEngine = lockedFallbackEngine,
+                    )
+                    val wantIjk = targetEngine == LiveEngineTarget.IJK
                     val currentIsIjk = player is IjkPlayerEngine
                     if (wantIjk != currentIsIjk) {
-                        AppLog.i(TAG, "live engine route -> ${if (wantIjk) "ijk" else "exo"} (hevc=$isHevc qn=${viewModel.selectedQuality.value?.qn})")
+                        AppLog.i(
+                            TAG,
+                            "live engine route -> $targetEngine (hevc=${LiveEngineRoutingPolicy.isHevcLiveUrl(it)} " +
+                                "qn=$selectedQn chipset=${hwProfile.detectedFamily} mode=${hwProfile.effectiveMode} " +
+                                "locked=$lockedFallbackEngine)",
+                        )
                         rebuildPlayer(useIjk = wantIjk)
                     }
                     val p = player

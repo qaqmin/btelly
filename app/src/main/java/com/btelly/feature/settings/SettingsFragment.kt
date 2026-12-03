@@ -97,8 +97,9 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         private const val UI_POSITION_MIN_STYLE = 4
 
         // 播放分类尾部（P1-4 电视直播合入）：CCTV 开关 + X5 内核替换
-        private const val PLAYER_POSITION_CCTV = 16
-        private const val PLAYER_POSITION_X5 = 17
+        private const val PLAYER_POSITION_HARDWARE_COMPAT = 16
+        private const val PLAYER_POSITION_CCTV = 17
+        private const val PLAYER_POSITION_X5 = 18
 
         private const val KEY_CACHE_LIMIT = "cache_limit"
         private const val KEY_DEFAULT_START_PAGE = "default_start_page"
@@ -277,6 +278,13 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
             SettingModel("音量均衡", "关", SettingType.TOGGLE),
             SettingModel("无缝切换清晰度", "关", SettingType.TOGGLE),
             SettingModel("播放器内核", "ExoPlayer", SettingType.CHOICE),
+            SettingModel(
+                "硬件兼容模式",
+                com.btelly.core.common.media.DeviceHardwareProfile.formatSettingSummary(
+                    com.btelly.core.common.media.HardwareCompatMode.AUTO
+                ),
+                SettingType.CHOICE
+            ),
             // 电视直播合入播放分类（P1-4）：CCTV 开关 + X5 内核替换
             SettingModel(getString(R.string.cctv_live), "关", SettingType.TOGGLE),
             SettingModel("X5内核替换", "未安装", SettingType.ACTION)
@@ -632,6 +640,24 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
                 com.btelly.feature.player.engine.PlayerEngineKind.KEY_PLAYER_ENGINE,
                 arrayOf("ExoPlayer", "IjkPlayer")
             )
+            PLAYER_POSITION_HARDWARE_COMPAT -> {
+                val currentMode = com.btelly.core.common.media.HardwareCompatMode.fromSettingValue(
+                    appSettings.getCachedString(com.btelly.core.common.media.HardwareCompatMode.KEY_HARDWARE_COMPAT_MODE)
+                )
+                showChoiceDialog(
+                    playerSettings[PLAYER_POSITION_HARDWARE_COMPAT].title,
+                    currentMode.settingValue,
+                    com.btelly.core.common.media.HardwareCompatMode.CHOICE_VALUES
+                ) { value ->
+                    val selectedMode = com.btelly.core.common.media.HardwareCompatMode.fromSettingValue(value)
+                    com.btelly.feature.player.settings.PlayerSettingsStore.saveHardwareCompatMode(selectedMode)
+                    updateSetting(
+                        playerSettings,
+                        PLAYER_POSITION_HARDWARE_COMPAT,
+                        com.btelly.core.common.media.DeviceHardwareProfile.formatSettingSummary(selectedMode)
+                    )
+                }
+            }
             // 电视直播合入播放分类（P1-4）
             PLAYER_POSITION_CCTV -> toggleSetting(playerSettings, PLAYER_POSITION_CCTV, KEY_CCTV_LIVE_ENTRY) { value ->
                 appSettings.putStringAsync(KEY_CCTV_LIVE_ENTRY, value)
@@ -1201,6 +1227,13 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         applySavedValue(playerSettings, 13, KEY_AUDIO_NORMALIZE)
         applySavedValue(playerSettings, 14, KEY_SEAMLESS_QUALITY_SWITCH)
         applySavedValue(playerSettings, 15, com.btelly.feature.player.engine.PlayerEngineKind.KEY_PLAYER_ENGINE)
+        run {
+            val savedCompatMode = com.btelly.core.common.media.HardwareCompatMode.fromSettingValue(
+                appSettings.getCachedString(com.btelly.core.common.media.HardwareCompatMode.KEY_HARDWARE_COMPAT_MODE)
+            )
+            playerSettings[PLAYER_POSITION_HARDWARE_COMPAT].info =
+                com.btelly.core.common.media.DeviceHardwareProfile.formatSettingSummary(savedCompatMode)
+        }
 
         applySavedValue(dmSettings, 0, KEY_DM_SWITCH)
         applySavedValue(dmSettings, 1, KEY_DM_ALPHA)

@@ -62,6 +62,11 @@ internal class IjkPlayerEngine(context: android.content.Context) : BasePlayer() 
             System.loadLibrary(libName)
         }
 
+        /** 独立单线程清理池：将直播软重锚时可能耗时 15~30 秒的旧实例 stop/reset/release 移出主线程。 */
+        private val REANCHOR_CLEANUP_EXECUTOR = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "ijk-reanchor-cleanup").apply { isDaemon = true }
+        }
+
         fun isKernelLoadable(): Boolean = runCatching {
             IjkMediaPlayer.loadLibrariesOnce(DEFAULT_LIB_LOADER)
             true
@@ -839,20 +844,33 @@ internal class IjkPlayerEngine(context: android.content.Context) : BasePlayer() 
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastReanchorAtMs < REANCHOR_MIN_INTERVAL_MS) return
         val currentSource = source ?: return
-        val p = ijk ?: return
+        val oldPlayer = ijk ?: return
         reanchoring = true
         lastReanchorAtMs = now
         // 重锚等于重新连接：重置墙钟基准，否则 aLiveMs 会把重锚前的滞后累计进去。
         liveConnectedAtElapsedMs = now
         AppLog.w(
             TAG,
-            "ijk_reanchor 直播漂移软重锚 driftMs=$driftMs (vCache=$vCache aCache=$aCache) source=${currentSource::class.simpleName}",
+            "ijk_reanchor 直播漂移异步软重锚 driftMs=$driftMs (vCache=$vCache aCache=$aCache) source=${currentSource::class.simpleName}",
         )
-        runCatching {
-            p.stop()
-            p.reset()
-        }.onFailure { t ->
-            AppLog.w(TAG, "reanchor stop/reset failed: ${t.message}", t)
+        // 先解绑旧实例并扔到后台单线程异步 stop/reset/release，彻底避免阻塞主线程 15~30 秒触发屏保/ANR。
+        ijk = null
+        runCatching { oldPlayer.resetListeners() }
+        REANCHOR_CLEANUP_EXECUTOR.execute {
+            runCatching { oldPlayer.setSurface(null) }
+            runCatching { oldPlayer.stop() }
+            runCatching { oldPlayer.reset() }
+            runCatching { oldPlayer.release() }
+        }
+        val p = runCatching {
+            ensurePlayer()
+            ijk
+        }.getOrElse { t ->
+            AppLog.w(TAG, "reanchor recreate IjkMediaPlayer failed: ${t.message}", t)
+            reanchoring = false
+            dispatchError(t)
+            return
+        } ?: run {
             reanchoring = false
             return
         }

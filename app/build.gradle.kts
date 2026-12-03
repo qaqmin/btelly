@@ -8,6 +8,7 @@ import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import java.io.File
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -55,14 +56,65 @@ android {
         applicationId = (project.findProperty("applicationId") as? String) ?: "com.btelly"
         minSdk = 23
         targetSdk = 35
-        versionCode = 102
-        versionName = "3.2.0"
+        versionCode = 103
+        versionName = "3.3.0"
 
         // 基因哨兵：作者标识编入 BuildConfig（随 APK 分发，反编译可见）
         buildConfigField("String", "BT_AUTHOR_ID", "\"qaqmin\"")
         buildConfigField("String", "BT_AUTHOR_NAME", "\"QAQMin\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val releaseProps = Properties().apply {
+        val propsPath = (project.findProperty("releasePropsFile") as? String)
+            ?: System.getenv("BTELLY_KEYSTORE_PROPS")
+        if (!propsPath.isNullOrBlank()) {
+            val propsFile = file(propsPath)
+            if (propsFile.isFile) {
+                propsFile.inputStream().use { load(it) }
+            }
+        }
+    }
+    val propsDir = ((project.findProperty("releasePropsFile") as? String)
+        ?: System.getenv("BTELLY_KEYSTORE_PROPS"))
+        ?.let { file(it).parentFile }
+    val releaseKeystorePath: String? = (project.findProperty("releaseStoreFile") as? String)
+        ?: System.getenv("BTELLY_KEYSTORE_FILE")
+        ?: System.getenv("KEYSTORE_FILE")
+        ?: releaseProps.getProperty("keystore.file")
+    val releaseKeystoreFile = releaseKeystorePath?.let { raw ->
+        val f = file(raw)
+        if (f.isFile) f else propsDir?.let { File(it, raw) }?.takeIf { it.isFile }
+    }
+    val releaseStorePassword = (project.findProperty("releaseStorePassword") as? String)
+        ?: System.getenv("BTELLY_KEYSTORE_PASSWORD")
+        ?: System.getenv("KEYSTORE_PASSWORD")
+        ?: releaseProps.getProperty("keystore.password")
+    val releaseKeyAlias = (project.findProperty("releaseKeyAlias") as? String)
+        ?: System.getenv("BTELLY_KEY_ALIAS")
+        ?: System.getenv("KEY_ALIAS")
+        ?: releaseProps.getProperty("keystore.key.alias")
+    val releaseKeyPassword = (project.findProperty("releaseKeyPassword") as? String)
+        ?: System.getenv("BTELLY_KEY_PASSWORD")
+        ?: System.getenv("KEY_PASSWORD")
+        ?: releaseProps.getProperty("keystore.key.password")
+    val hasReleaseSigning = releaseKeystoreFile != null &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -75,6 +127,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

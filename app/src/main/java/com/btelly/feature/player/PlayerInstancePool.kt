@@ -318,24 +318,28 @@ object PlayerInstancePool {
                 setEnableDecoderFallback(true)
                 setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
-                // 全志 OMX 盒子关键修复：media3 在 SDK≥31 上默认强制异步 MediaCodec 适配器，
-                // 该路径在 OMX.allwinner 上 setPortMode(DynamicANWBuffer) 失败后退化为
-                // CPU 逐帧拷贝（实测 MediaCodec 相关线程占 ~36% CPU，1080p 仅 8~30fps）。
-                // 强制同步适配器（ijk 同路径）后解码直出 Surface，同解码器可达 45~60fps。
-                runCatching {
-                    (getCodecAdapterFactory() as? androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory)
-                        ?.forceDisableAsynchronous()
-                }.onFailure {
-                    AppLog.w(TAG, "forceDisableAsynchronous unavailable: ${it.message}")
+                // 硬件兼容策略收口：仅在命中全志/弱板兼容模式时强制关闭异步 MediaCodec 适配器
+                // （绕过 OMX.allwinner 在 SDK≥31 上 setPortMode(DynamicANWBuffer) 失败退化为 CPU 拷贝）；
+                // 通用高性能设备（Amlogic / Rockchip / 高通车机等）保留 Media3 默认异步路径以释放 4K/60fps 吞吐。
+                val compatMode = PlayerSettingsStore.load(context).hardwareCompatMode
+                val hwProfile = com.btelly.core.common.media.DeviceHardwareProfile.resolve(compatMode)
+                if (hwProfile.disableAsyncMediaCodec) {
+                    runCatching {
+                        (getCodecAdapterFactory() as? androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory)
+                            ?.forceDisableAsynchronous()
+                    }.onFailure {
+                        AppLog.w(TAG, "forceDisableAsynchronous unavailable: ${it.message}")
+                    }
                 }
 
-                // 构建期可观测性：记录检测到的硬解集合，便于诊断"是否落到软解"。
-                // getHardwareSupportedCodecs 已有缓存与后台预热，此处为常量时间。
+                // 构建期可观测性：记录芯片策略与检测到的硬解集合，便于诊断"是否落到软解"。
                 val hwCodecs = runCatching { VideoCodecSupport.getHardwareSupportedCodecs() }
                     .getOrDefault(emptySet())
                 AppLog.i(
                     TAG,
-                    "renderers_factory built extensionMode=PREFER fallback=true hwCodecs=$hwCodecs"
+                    "renderers_factory built extensionMode=PREFER fallback=true " +
+                        "chipset=${hwProfile.detectedFamily} compatMode=${hwProfile.userMode} " +
+                        "disableAsync=${hwProfile.disableAsyncMediaCodec} hwCodecs=$hwCodecs"
                 )
             }
 

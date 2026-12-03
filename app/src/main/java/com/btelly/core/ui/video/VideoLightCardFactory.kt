@@ -270,6 +270,10 @@ class VideoCoverMetaOverlayView @JvmOverloads constructor(
         val boxWidth = textWidth + metrics.px8 * 2
         val left = width - metrics.durationEnd - boxWidth
         val top = height - metrics.durationBottom - textHeight
+        // 亮色封面下保底可读性：轻量深色圆角胶囊底（零额外 View 分配）
+        badgeRect.set(left, top, left + boxWidth, top + textHeight)
+        badgePaint.color = 0xA6000000.toInt()
+        canvas.drawRoundRect(badgeRect, metrics.px4.toFloat(), metrics.px4.toFloat(), badgePaint)
         val baseline = top + metrics.px4 - fm.top
         canvas.drawText(text, left + metrics.px8, baseline, metaPaint)
     }

@@ -1,6 +1,7 @@
 package com.btelly.feature.player.settings
 
 import android.content.Context
+import com.btelly.core.common.media.HardwareCompatMode
 import com.btelly.core.common.settings.AppSettingsDataStore
 import com.btelly.model.video.quality.AudioQuality
 import com.btelly.model.video.quality.VideoCodecEnum
@@ -36,7 +37,9 @@ data class PlayerSettings(
     // 这些系统音效在大量电视盒子上驱动实现有 bug，会引入失真（电音）。
     val audioNormalize: Boolean = false,
     // 无缝切清晰度：满足条件时用多清晰度 DASH MPD 源替代单档源，切档不重建播放器。默认关闭。
-    val seamlessQualitySwitch: Boolean = false
+    val seamlessQualitySwitch: Boolean = false,
+    // 硬件解码与直播兼容模式：默认自动识别芯片家族（全志自动启用兼容优化，通用设备走高性能路径）。
+    val hardwareCompatMode: HardwareCompatMode = HardwareCompatMode.AUTO
 )
 
 private object VideoQualityDefaults {
@@ -72,6 +75,7 @@ object PlayerSettingsStore {
     private const val KEY_SPONSOR_BLOCK_AUTO_SKIP = "sponsor_block_auto_skip"
     private const val KEY_AUDIO_NORMALIZE = "audio_normalize"
     private const val KEY_SEAMLESS_QUALITY_SWITCH = "seamless_quality_switch"
+    private const val KEY_HARDWARE_COMPAT_MODE = HardwareCompatMode.KEY_HARDWARE_COMPAT_MODE
 
     fun load(context: Context?): PlayerSettings {
         fun readSetting(key: String): String? = appSettings.getCachedString(key)
@@ -115,6 +119,8 @@ object PlayerSettingsStore {
             append(readSetting(KEY_AUDIO_NORMALIZE).orEmpty())
             append("|")
             append(readSetting(KEY_SEAMLESS_QUALITY_SWITCH).orEmpty())
+            append("|")
+            append(readSetting(KEY_HARDWARE_COMPAT_MODE).orEmpty())
         }
         if (snapshot == lastSettingsSnapshot) {
             return cachedSettings!!
@@ -202,6 +208,9 @@ object PlayerSettingsStore {
             seamlessQualitySwitch = parseToggle(
                 readSetting(KEY_SEAMLESS_QUALITY_SWITCH),
                 defaultValue = false
+            ),
+            hardwareCompatMode = HardwareCompatMode.fromSettingValue(
+                readSetting(KEY_HARDWARE_COMPAT_MODE)
             )
         )
         cachedSettings = settings
@@ -212,6 +221,12 @@ object PlayerSettingsStore {
     fun saveAfterPlayMode(mode: AfterPlayMode) {
         appSettings.putStringAsync(KEY_AFTER_PLAY, mode.toSettingValue())
         cachedSettings = cachedSettings?.copy(afterPlayMode = mode)
+        lastSettingsSnapshot = null
+    }
+
+    fun saveHardwareCompatMode(mode: HardwareCompatMode) {
+        appSettings.putStringAsync(KEY_HARDWARE_COMPAT_MODE, mode.settingValue)
+        cachedSettings = cachedSettings?.copy(hardwareCompatMode = mode)
         lastSettingsSnapshot = null
     }
 
