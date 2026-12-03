@@ -303,7 +303,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
             SettingModel(getString(R.string.allow_vip_colorful_dm), "开", SettingType.TOGGLE),
             SettingModel(getString(R.string.dm_merge_duplicate), "开", SettingType.TOGGLE),
             SettingModel(getString(R.string.dm_smart_shield), "关", SettingType.TOGGLE),
-            SettingModel(getString(R.string.show_dm_switch), "关", SettingType.TOGGLE)
+            SettingModel(getString(R.string.show_dm_switch), "关", SettingType.TOGGLE),
+            SettingModel("OpenGL 弹幕加速", "自动", SettingType.CHOICE)
         )
 
         deviceSettings.add(DEVICE_POSITION_VERSION, SettingModel("应用版本", BuildConfig.VERSION_NAME, SettingType.INFO))
@@ -656,6 +657,10 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
                         PLAYER_POSITION_HARDWARE_COMPAT,
                         com.btelly.core.common.media.DeviceHardwareProfile.formatSettingSummary(selectedMode)
                     )
+                    // 同步刷新弹幕分类中「OpenGL 弹幕加速」的自动联动副标题
+                    val glPref = appSettings.getCachedString(com.btelly.feature.player.danmaku.DanmakuView.KEY_DM_GL_RENDERER)
+                    dmSettings.getOrNull(13)?.info =
+                        com.btelly.core.common.media.DeviceHardwareProfile.formatGlDanmakuSummary(glPref, selectedMode)
                 }
             }
             // 电视直播合入播放分类（P1-4）
@@ -695,6 +700,27 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
                 appSettings.putStringAsync(KEY_DM_SMART_SHIELD, value)
             }
             12 -> toggleSetting(dmSettings, 12, KEY_SHOW_DM_SWITCH)
+            13 -> {
+                val glKey = com.btelly.feature.player.danmaku.DanmakuView.KEY_DM_GL_RENDERER
+                val currentNorm = com.btelly.core.common.media.DeviceHardwareProfile.normalizeGlDanmakuPref(
+                    appSettings.getCachedString(glKey)
+                )
+                showChoiceDialog(
+                    dmSettings[13].title,
+                    currentNorm,
+                    arrayOf("自动", "开", "关")
+                ) { value ->
+                    appSettings.putStringAsync(glKey, value)
+                    val compatMode = com.btelly.core.common.media.HardwareCompatMode.fromSettingValue(
+                        appSettings.getCachedString(com.btelly.core.common.media.HardwareCompatMode.KEY_HARDWARE_COMPAT_MODE)
+                    )
+                    updateSetting(
+                        dmSettings,
+                        13,
+                        com.btelly.core.common.media.DeviceHardwareProfile.formatGlDanmakuSummary(value, compatMode)
+                    )
+                }
+            }
         }
     }
 
@@ -1250,6 +1276,14 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         applySavedValue(dmSettings, 10, KEY_DM_MERGE_DUPLICATE)
         applySavedValue(dmSettings, 11, KEY_DM_SMART_SHIELD)
         applySavedValue(dmSettings, 12, KEY_SHOW_DM_SWITCH)
+        run {
+            val compatMode = com.btelly.core.common.media.HardwareCompatMode.fromSettingValue(
+                appSettings.getCachedString(com.btelly.core.common.media.HardwareCompatMode.KEY_HARDWARE_COMPAT_MODE)
+            )
+            val glPref = appSettings.getCachedString(com.btelly.feature.player.danmaku.DanmakuView.KEY_DM_GL_RENDERER)
+            dmSettings[13].info =
+                com.btelly.core.common.media.DeviceHardwareProfile.formatGlDanmakuSummary(glPref, compatMode)
+        }
     }
 
     private fun applySavedValue(target: MutableList<SettingModel>, index: Int, key: String) {

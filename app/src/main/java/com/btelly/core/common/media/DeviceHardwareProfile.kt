@@ -178,6 +178,42 @@ object DeviceHardwareProfile {
     }
 
     /**
+     * 解析「OpenGL 弹幕加速」三态设置（自动 / 开 / 关）：
+     * - 自动：通用高性能设备开启 OpenGL ES 2.0 图集加速；全志/弱板（DDR3 窄总线）走 2 层 HWC 优化版 Canvas，
+     *   避免额外全屏图层占用硬解内存带宽。
+     */
+    fun resolveGlDanmakuEnabled(
+        prefValue: String?,
+        compatMode: HardwareCompatMode,
+        detectedFamily: ChipsetFamily = detectDeviceChipsetFamily(),
+    ): Boolean {
+        return when (prefValue?.trim()?.uppercase()) {
+            "开", "ON", "TRUE", "1" -> true
+            "关", "OFF", "FALSE", "0" -> false
+            else -> !resolve(compatMode, detectedFamily).disableAsyncMediaCodec
+        }
+    }
+
+    fun normalizeGlDanmakuPref(prefValue: String?): String {
+        return when (prefValue?.trim()?.uppercase()) {
+            "开", "ON", "TRUE", "1" -> "开"
+            "关", "OFF", "FALSE", "0" -> "关"
+            else -> "自动"
+        }
+    }
+
+    fun formatGlDanmakuSummary(
+        prefValue: String?,
+        compatMode: HardwareCompatMode,
+        detectedFamily: ChipsetFamily = detectDeviceChipsetFamily(),
+    ): String {
+        val norm = normalizeGlDanmakuPref(prefValue)
+        if (norm != "自动") return norm
+        val enabled = resolveGlDanmakuEnabled(norm, compatMode, detectedFamily)
+        return if (enabled) "自动（开·OpenGL）" else "自动（关·Canvas）"
+    }
+
+    /**
      * 设置页副标题展示文本：自动模式下附带识别到的芯片与实际生效策略。
      */
     fun formatSettingSummary(

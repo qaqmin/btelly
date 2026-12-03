@@ -2,10 +2,13 @@ package com.btelly.feature.player.danmaku
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.PixelFormat
+import android.opengl.GLSurfaceView
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.TypedValue
-import android.view.View
+import android.view.Choreographer
+import android.widget.FrameLayout
 import com.btelly.core.common.log.AppLog
 import com.btelly.feature.player.danmaku.common.BiliDanmakuStyle
 import com.btelly.feature.player.danmaku.emote.DanmakuEmoteRepository
@@ -16,7 +19,158 @@ import java.util.Locale
 class DanmakuView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : View(context, attrs) {
+) : FrameLayout(context, attrs) {
+    private var glSurfaceView: GLSurfaceView? = null
+    private var glRenderer: com.btelly.feature.player.danmaku.gl.GlDanmakuRenderer? = null
+    @Volatile private var useGlRenderer: Boolean = isGlRendererEnabledByPref()
+    @Volatile private var glTickScheduled: Boolean = false
+
+    private val glVsyncCallback = Choreographer.FrameCallback {
+        glTickScheduled = false
+        if (!isAttachedToWindow || !useGlRenderer) return@FrameCallback
+        driveGlFrame()
+    }
+
+    init {
+        if (useGlRenderer) {
+            setupGlSurfaceView()
+        } else {
+            setWillNotDraw(false)
+        }
+    }
+
+    private fun isGlRendererEnabledByPref(): Boolean {
+        return runCatching {
+            val store = org.koin.mp.KoinPlatform.getKoin()
+                .get<com.btelly.core.common.settings.AppSettingsDataStore>()
+            val compatMode = com.btelly.core.common.media.HardwareCompatMode.fromSettingValue(
+                store.getCachedString(com.btelly.core.common.media.HardwareCompatMode.KEY_HARDWARE_COMPAT_MODE)
+            )
+            com.btelly.core.common.media.DeviceHardwareProfile.resolveGlDanmakuEnabled(
+                prefValue = store.getCachedString(KEY_DM_GL_RENDERER),
+                compatMode = compatMode,
+            )
+        }.getOrDefault(false)
+    }
+
+    private fun setupGlSurfaceView() {
+        runCatching {
+            val renderer = com.btelly.feature.player.danmaku.gl.GlDanmakuRenderer(
+                frameProvider = object : com.btelly.feature.player.danmaku.gl.GlDanmakuFrameProvider {
+                    override fun acquireFrame(
+                        outCmds: ArrayList<com.btelly.feature.player.danmaku.gl.GlDanmakuDrawCmd>,
+                    ): com.btelly.feature.player.danmaku.gl.AcquiredGlFrame {
+                        val cfg = lastConfig ?: defaultConfig()
+                        return player.acquireGlFrame(outCmds, cfg)
+                    }
+
+                    override fun releaseFrame(frame: com.btelly.feature.player.danmaku.gl.AcquiredGlFrame) {
+                        player.releaseGlFrame(frame)
+                    }
+                },
+                onGlFatalError = { err ->
+                    post { fallbackToCanvas("gl_error:${err.message}") }
+                },
+            )
+            val glView = GLSurfaceView(context).apply {
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                setEGLContextClientVersion(2)
+                setEGLConfigChooser(8, 8, 8, 8, 0, 0)
+                holder.setFormat(PixelFormat.TRANSLUCENT)
+                setZOrderMediaOverlay(true)
+                preserveEGLContextOnPause = true
+                setRenderer(renderer)
+                renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                isClickable = false
+                isFocusable = false
+            }
+            glRenderer = renderer
+            glSurfaceView = glView
+            setWillNotDraw(true)
+            addView(glView)
+            AppLog.i(DIAG_TAG, "DanmakuView initialized in OpenGL ES 2.0 Atlas mode")
+        }.onFailure { t ->
+            AppLog.w(DIAG_TAG, "GLSurfaceView setup failed, fallback to Canvas: ${t.message}", t)
+            fallbackToCanvas("setup_failed")
+        }
+    }
+
+    private fun fallbackToCanvas(reason: String) {
+        if (!useGlRenderer) return
+        AppLog.w(DIAG_TAG, "DanmakuView falling back to Canvas renderer reason=$reason")
+        useGlRenderer = false
+        glTickScheduled = false
+        Choreographer.getInstance().removeFrameCallback(glVsyncCallback)
+        glSurfaceView?.let { gv ->
+            runCatching { gv.onPause() }
+            removeView(gv)
+        }
+        glSurfaceView = null
+        glRenderer = null
+        setWillNotDraw(false)
+        invalidateDanmakuAreaOnAnimation()
+    }
+
+    private fun driveGlFrame() {
+        val cfg = configProvider?.invoke() ?: defaultConfig()
+        if (cfg != lastConfig) {
+            lastConfig = cfg
+            player.updateConfig(cfg)
+        }
+        updateViewportIfNeeded()
+        updateInvalidateArea(cfg)
+
+        if (!cfg.enabled) {
+            player.stepMainForGl(0L, isPlaying = false, playWhenReady = false, playbackSpeed = 1f, config = cfg)
+            glSurfaceView?.requestRender()
+            return
+        }
+        val posProvider = positionProvider ?: return
+        val rawPos = posProvider()
+        val now = SystemClock.uptimeMillis()
+        if (lastPositionChangeUptimeMs == 0L) lastPositionChangeUptimeMs = now
+        if (rawPos != lastRawPositionMs) lastPositionChangeUptimeMs = now
+        lastRawPositionMs = rawPos
+
+        val isPlaying = runCatching { isPlayingProvider?.invoke() }.getOrNull()
+            ?: (now - lastPositionChangeUptimeMs < STOP_WHEN_IDLE_MS)
+        val playWhenReady = runCatching { playWhenReadyProvider?.invoke() }.getOrNull()
+            ?: isPlaying
+        val speed = runCatching { playbackSpeedProvider?.invoke() }.getOrNull()
+            ?.takeIf { it.isFinite() && it > 0f }
+            ?: 1f
+
+        val keepAnimating = player.stepMainForGl(
+            rawPositionMs = rawPos,
+            isPlaying = isPlaying,
+            playWhenReady = playWhenReady,
+            playbackSpeed = speed,
+            config = cfg,
+        )
+        perfFramesSinceLog++
+        glSurfaceView?.requestRender()
+        if (keepAnimating && useGlRenderer && isAttachedToWindow) {
+            scheduleGlVsync()
+        }
+    }
+
+    private fun scheduleGlVsync() {
+        if (glTickScheduled || !useGlRenderer || !isAttachedToWindow) return
+        glTickScheduled = true
+        Choreographer.getInstance().postFrameCallback(glVsyncCallback)
+    }
+
+    internal fun requestDanmakuFrame() {
+        if (useGlRenderer) {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                scheduleGlVsync()
+            } else {
+                post { scheduleGlVsync() }
+            }
+        } else {
+            invalidateDanmakuAreaOnAnimation()
+        }
+    }
     private val player = DanmakuPlayer(this)
 
     private var positionProvider: (() -> Long)? = null
@@ -207,30 +361,30 @@ class DanmakuView @JvmOverloads constructor(
 
     fun setDanmakus(list: List<Danmaku>) {
         player.setDanmakus(list)
-        invalidate()
+        requestDanmakuFrame()
     }
 
     fun appendDanmakus(list: List<Danmaku>, maxItems: Int = 0, alreadySorted: Boolean = false) {
         if (list.isEmpty()) return
         player.appendDanmakus(list, maxItems = maxItems, alreadySorted = alreadySorted)
-        invalidate()
+        requestDanmakuFrame()
     }
 
     fun replaceDanmakusFrom(minTimeMs: Long, list: List<Danmaku>) {
         player.replaceDanmakusFrom(minTimeMs, list)
-        invalidate()
+        requestDanmakuFrame()
     }
 
     fun trimToTimeRange(minTimeMs: Long, maxTimeMs: Long) {
         player.trimToTimeRange(minTimeMs, maxTimeMs)
-        invalidate()
+        requestDanmakuFrame()
     }
 
     fun notifySeek(positionMs: Long) {
         player.seekTo(positionMs)
         lastRawPositionMs = positionMs
         lastPositionChangeUptimeMs = SystemClock.uptimeMillis()
-        invalidate()
+        requestDanmakuFrame()
     }
 
     /** 漂移监督器（控制器侧三段式对表）使用的时钟治理入口，转发给内部 player。 */
@@ -251,17 +405,24 @@ class DanmakuView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        AppLog.i(DIAG_TAG, "view ATTACH ${width}x${height}")
+        AppLog.i(DIAG_TAG, "view ATTACH ${width}x${height} gl=$useGlRenderer")
         // 表情词典预热（磁盘 + 网络，24h 刷新一次；异步无阻塞）。
         DanmakuEmoteRepository.warmup(context)
         updateViewportIfNeeded()
         startPerfLoggingIfNeeded()
+        if (useGlRenderer) {
+            runCatching { glSurfaceView?.onResume() }
+            scheduleGlVsync()
+        }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         // detach 后引擎被永久 release；若之后同实例重新 attach 而弹幕不再显示，此日志即为现场。
         AppLog.w(DIAG_TAG, "view DETACH ${width}x${height} → player.release() (irreversible)")
+        glTickScheduled = false
+        Choreographer.getInstance().removeFrameCallback(glVsyncCallback)
+        runCatching { glSurfaceView?.onPause() }
         stopPerfLogging()
         player.release()
         debugStats.reset()
@@ -640,7 +801,8 @@ class DanmakuView @JvmOverloads constructor(
         }
     }
 
-    private companion object {
+    companion object {
+        const val KEY_DM_GL_RENDERER = "dm_gl_renderer"
         private const val DIAG_TAG = "BTellyDmDiag"
 
         private const val STOP_WHEN_IDLE_MS = 700L

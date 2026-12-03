@@ -43,6 +43,12 @@ internal interface DanmakuEngineMainApi {
     fun renderSnapshotStats(): RenderSnapshotStats
 
     fun draw(canvas: Canvas, snapshot: RenderSnapshot, config: DanmakuConfig)
+
+    fun collectGlDrawItems(
+        snapshot: RenderSnapshot,
+        config: DanmakuConfig,
+        outCmds: ArrayList<com.btelly.feature.player.danmaku.gl.GlDanmakuDrawCmd>,
+    ): Int
 }
 
 /**
@@ -331,6 +337,8 @@ internal class DanmakuEngine(
 
     // ---- Draw (main thread only) ----
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 1:1 水平平移弹幕关闭双线性过滤，降低弱板 Mali GPU 显存采样带宽且文字更锐利。
+        isFilterBitmap = false
         // 对齐 akdanmaku drawPaint：关闭 isFilterBitmap，避免 drawBitmap 双线性滤波糊化烘焙好的
         // 锐利文字边缘（边缘被混合稀释 → 颜色发浅/不饱满）。弹幕 bitmap 按整数像素 1:1 绘制，无需滤波。
     }
@@ -758,8 +766,8 @@ internal class DanmakuEngine(
             if (entry != null && !entry.isRecycled && snapshot.cacheGenerations[i] == styleGen) {
                 // x 量化到 0.5px：部分 TV GPU 对任意浮点坐标的位图采样/合成走慢路径，
                 // 0.5px 步进视觉不可感知（滚动速度 ~0.35px/ms，即每 ~1.4ms 移动一格）。
-                val drawX = (x * 2f).roundToInt() * 0.5f
-                canvas.drawBitmap(entry.bitmap, drawX, yTop, bitmapPaint)
+                val drawX = x.roundToInt().toFloat()
+                canvas.drawBitmap(entry.bitmap, drawX, yTop.roundToInt().toFloat(), bitmapPaint)
                 cachedDrawn++
                 continue
             }
@@ -803,6 +811,48 @@ internal class DanmakuEngine(
                 drawMissLogGenMismatch = 0
             }
         }
+    }
+
+    override fun collectGlDrawItems(
+        snapshot: RenderSnapshot,
+        config: DanmakuConfig,
+        outCmds: ArrayList<com.btelly.feature.player.danmaku.gl.GlDanmakuDrawCmd>,
+    ): Int {
+        if (!config.enabled) return 0
+        val styleGen = cacheStyleGeneration
+        val width = viewportWidth.coerceAtLeast(0)
+        val nowMs = currentPositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+        var outIndex = 0
+        var cacheMissSkipped = 0
+        for (i in 0 until snapshot.count) {
+            val item = snapshot.items[i] ?: continue
+            val entry = snapshot.cacheEntries[i]
+            if (entry != null && !entry.isRecycled && snapshot.cacheGenerations[i] == styleGen) {
+                val x = when (item.kind) {
+                    DanmakuKind.SCROLL -> scrollX(width = width, nowMs = nowMs, startTimeMs = item.startTimeMs, pxPerMs = item.pxPerMs)
+                    DanmakuKind.TOP -> centerX(width = width, contentWidth = item.textWidthPx)
+                    DanmakuKind.BOTTOM -> centerX(width = width, contentWidth = item.textWidthPx)
+                }
+                val cmd = if (outIndex < outCmds.size) {
+                    outCmds[outIndex]
+                } else {
+                    com.btelly.feature.player.danmaku.gl.GlDanmakuDrawCmd().also { outCmds.add(it) }
+                }
+                val bmp = entry.bitmap
+                cmd.bitmap = bmp
+                cmd.x = x
+                cmd.y = snapshot.yTop[i]
+                cmd.width = bmp.width
+                cmd.height = bmp.height
+                outIndex++
+            } else {
+                cacheMissSkipped++
+            }
+        }
+        lastDrawCachedCount = outIndex
+        lastDrawCacheMissSkippedCount = cacheMissSkipped
+        return outIndex
     }
 
     override fun setDanmakus(list: List<Danmaku>) {

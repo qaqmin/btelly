@@ -117,4 +117,59 @@ class DeviceHardwareProfileTest {
             DeviceHardwareProfile.formatSettingSummary(HardwareCompatMode.GENERIC_HIGH_PERF, ChipsetFamily.ALLWINNER),
         )
     }
+
+    @Test
+    fun glDanmaku_autoAdaptsToChipsetAndRespectsManualOverrides() {
+        // 自动模式：全志关闭 GL 省带宽，晶晨/高通等宽总线设备开启 GL 加速
+        assertFalse(
+            DeviceHardwareProfile.resolveGlDanmakuEnabled(
+                prefValue = null,
+                compatMode = HardwareCompatMode.AUTO,
+                detectedFamily = ChipsetFamily.ALLWINNER,
+            )
+        )
+        assertTrue(
+            DeviceHardwareProfile.resolveGlDanmakuEnabled(
+                prefValue = "自动",
+                compatMode = HardwareCompatMode.AUTO,
+                detectedFamily = ChipsetFamily.AMLOGIC,
+            )
+        )
+        assertTrue(
+            DeviceHardwareProfile.resolveGlDanmakuEnabled(
+                prefValue = "自动",
+                compatMode = HardwareCompatMode.AUTO,
+                detectedFamily = ChipsetFamily.QUALCOMM,
+            )
+        )
+
+        // 手动覆写优先
+        assertTrue(
+            DeviceHardwareProfile.resolveGlDanmakuEnabled(
+                prefValue = "开",
+                compatMode = HardwareCompatMode.ALLWINNER_COMPAT,
+                detectedFamily = ChipsetFamily.ALLWINNER,
+            )
+        )
+        assertFalse(
+            DeviceHardwareProfile.resolveGlDanmakuEnabled(
+                prefValue = "关",
+                compatMode = HardwareCompatMode.GENERIC_HIGH_PERF,
+                detectedFamily = ChipsetFamily.AMLOGIC,
+            )
+        )
+
+        assertEquals(
+            "自动（关·Canvas）",
+            DeviceHardwareProfile.formatGlDanmakuSummary(null, HardwareCompatMode.AUTO, ChipsetFamily.ALLWINNER),
+        )
+        assertEquals(
+            "自动（开·OpenGL）",
+            DeviceHardwareProfile.formatGlDanmakuSummary("自动", HardwareCompatMode.AUTO, ChipsetFamily.AMLOGIC),
+        )
+        assertEquals(
+            "开",
+            DeviceHardwareProfile.formatGlDanmakuSummary("开", HardwareCompatMode.AUTO, ChipsetFamily.ALLWINNER),
+        )
+    }
 }

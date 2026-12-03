@@ -150,7 +150,7 @@ internal class DanmakuPlayer(
             actionHandler.removeMessages(MSG_IDLE_WAKE)
             postFrameCallback()
         }
-        view.postInvalidateOnAnimation()
+        view.requestDanmakuFrame()
     }
 
     fun setDebugEnabled(enabled: Boolean) {
@@ -398,8 +398,76 @@ internal class DanmakuPlayer(
         // draw 现算（DanmakuEngine.draw），续帧画到的永远是最新位置。action 线程的
         // invalidate 仍保留，用于数据变更/空闲唤醒等需要立即刷新的场景。
         if (started && frameLoopAnimating) {
-            view.invalidateDanmakuAreaOnAnimation()
+            view.requestDanmakuFrame()
         }
+    }
+
+    /**
+     * OpenGL 模式主线程轻步进：只推进平滑时钟与租约回收，不触发 View.invalidate() / RenderThread。
+     * @return true 表示场景仍在动画，需继续预约下一帧 vsync。
+     */
+    fun stepMainForGl(
+        rawPositionMs: Long,
+        isPlaying: Boolean,
+        playWhenReady: Boolean,
+        playbackSpeed: Float,
+        config: DanmakuConfig,
+    ): Boolean {
+        if (released) return false
+        latestPlaybackSpeed = playbackSpeed
+        if (!config.enabled) {
+            if (lastEnabled || started) stop()
+            if (lastEnabled) requestClear()
+            lastEnabled = false
+            return false
+        }
+        lastEnabled = true
+        if (isPlaying || playWhenReady) {
+            startIfNeeded()
+        } else if (started) {
+            stop()
+        }
+
+        val frameId = uiFrameId.incrementAndGet()
+        engineMain.drainReleasedBitmaps(frameId)
+        val smoothPos = timer.step(
+            nowNanos = System.nanoTime(),
+            rawPositionMs = rawPositionMs,
+            isPlaying = isPlaying,
+            playbackSpeed = playbackSpeed,
+            seekSerial = seekSerial.get(),
+        )
+        engineMain.stepTime(positionMs = smoothPos, uiFrameId = frameId)
+        if (idleWakeDrawRequested.compareAndSet(true, false)) {
+            actionHandler.sendEmptyMessage(MSG_RESUME_FROM_IDLE)
+        }
+        return started && frameLoopAnimating
+    }
+
+    fun acquireGlFrame(
+        outCmds: ArrayList<com.btelly.feature.player.danmaku.gl.GlDanmakuDrawCmd>,
+        config: DanmakuConfig,
+    ): com.btelly.feature.player.danmaku.gl.AcquiredGlFrame {
+        if (released || !config.enabled) {
+            return com.btelly.feature.player.danmaku.gl.AcquiredGlFrame(0, 0f, null)
+        }
+        val snapshot = engineMain.acquireRenderSnapshot()
+        val count = try {
+            engineMain.collectGlDrawItems(snapshot, config, outCmds)
+        } catch (t: Throwable) {
+            engineMain.releaseRenderSnapshot(snapshot)
+            throw t
+        }
+        return com.btelly.feature.player.danmaku.gl.AcquiredGlFrame(
+            count = count,
+            alpha = config.opacity.coerceIn(0f, 1f),
+            leaseToken = snapshot,
+        )
+    }
+
+    fun releaseGlFrame(frame: com.btelly.feature.player.danmaku.gl.AcquiredGlFrame) {
+        val snapshot = frame.leaseToken as? com.btelly.feature.player.danmaku.model.RenderSnapshot ?: return
+        engineMain.releaseRenderSnapshot(snapshot)
     }
 
     private fun postFrameCallback() {
@@ -448,7 +516,7 @@ internal class DanmakuPlayer(
                         )
                     }
                     idleWakeDrawRequested.set(true)
-                    view.postInvalidateOnAnimation()
+                    view.requestDanmakuFrame()
                 }
 
                 MSG_RESUME_FROM_IDLE -> {
@@ -582,7 +650,7 @@ internal class DanmakuPlayer(
                     perfLastActAtUptimeMs = SystemClock.uptimeMillis()
                 }
             }
-            view.invalidateDanmakuAreaOnAnimation()
+            view.requestDanmakuFrame()
         }
 
         private fun runFrameUpdate() {
@@ -607,7 +675,7 @@ internal class DanmakuPlayer(
                         perfLastActAtUptimeMs = SystemClock.uptimeMillis()
                     }
                 }
-                view.invalidateDanmakuAreaOnAnimation()
+                view.requestDanmakuFrame()
                 val schedule = engineAction.frameSchedule()
                 if (schedule.animate) {
                     frameLoopIdle = false
