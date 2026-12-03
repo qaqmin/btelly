@@ -79,6 +79,12 @@ class FlvHevcExtractor : Extractor {
 
     private val headerBuf = ParsableByteArray(FLV_HEADER_SIZE)
     private val tagHeaderBuf = ParsableByteArray(TAG_HEADER_SIZE)
+    private val videoSubHeaderBuf = ParsableByteArray(5)
+    private val audioSubHeaderBuf = ParsableByteArray(2)
+    private var scratchVideoBuf = ByteArray(64 * 1024)
+    private val scratchVideoPba = ParsableByteArray(scratchVideoBuf)
+    private var scratchAnnexBBuf = ByteArray(64 * 1024)
+    private val scratchAnnexBPba = ParsableByteArray(scratchAnnexBBuf)
 
     override fun sniff(input: ExtractorInput): Boolean {
         val sig = ByteArray(3)
@@ -150,9 +156,9 @@ class FlvHevcExtractor : Extractor {
 
     private fun readVideoTag(input: ExtractorInput) {
         val headerSize = minOf(5, tagDataSize)
-        val hdr = ParsableByteArray(headerSize)
+        val hdr = videoSubHeaderBuf
         input.readFully(hdr.data, 0, headerSize)
-        hdr.setPosition(0)
+        hdr.reset(hdr.data, headerSize)
 
         val firstByte = hdr.readUnsignedByte()
         val codecId = firstByte and 0x0F
@@ -200,14 +206,24 @@ class FlvHevcExtractor : Extractor {
 
             PACKET_NAL_UNIT -> {
                 val track = videoTrack()
-                val rawBuf = ByteArray(payloadSize)
+                if (scratchVideoBuf.size < payloadSize) {
+                    scratchVideoBuf = ByteArray(maxOf(payloadSize, scratchVideoBuf.size * 2))
+                }
+                val rawBuf = scratchVideoBuf
                 input.readFully(rawBuf, 0, payloadSize)
-                val annexB = convertToAnnexB(rawBuf, payloadSize)
-                if (annexB.isNotEmpty()) {
-                    track.sampleData(ParsableByteArray(annexB), annexB.size)
+                val outLen = convertToAnnexBInPlaceOrScratch(rawBuf, payloadSize)
+                if (outLen > 0) {
+                    val samplePba = if (nalLengthSize == 4) {
+                        scratchVideoPba.reset(rawBuf, outLen)
+                        scratchVideoPba
+                    } else {
+                        scratchAnnexBPba.reset(scratchAnnexBBuf, outLen)
+                        scratchAnnexBPba
+                    }
+                    track.sampleData(samplePba, outLen)
                     val flags = if (frameType == 1) C.BUFFER_FLAG_KEY_FRAME else 0
                     val ptsUs = tagTimestampUs + ctsOffset * 1000L
-                    track.sampleMetadata(ptsUs, flags, annexB.size, 0, null)
+                    track.sampleMetadata(ptsUs, flags, outLen, 0, null)
                     emittedSampleCount++
                     maybeEndTracks()
                 }
@@ -247,7 +263,33 @@ class FlvHevcExtractor : Extractor {
         maybeEndTracks()
     }
 
-    private fun convertToAnnexB(raw: ByteArray, rawLength: Int): ByteArray {
+    /**
+     * 高性能 Annex-B 转换：
+     * - 当 nalLengthSize == 4（绝大多数标准 FLV AVC/HEVC 流）时，4 字节 NAL 长度前缀与
+     *   Annex-B 起始码（00 00 00 01）等长，直接单遍原地覆写，零分配、零内存拷贝。
+     * - 其他长度前缀退化到可复用的 scratchAnnexBBuf，同样避免每帧分配触发 GC。
+     */
+    private fun convertToAnnexBInPlaceOrScratch(raw: ByteArray, rawLength: Int): Int {
+        if (nalLengthSize == 4) {
+            var pos = 0
+            var validEnd = 0
+            while (pos + 4 <= rawLength) {
+                val nalLength = ((raw[pos].toInt() and 0xFF) shl 24) or
+                    ((raw[pos + 1].toInt() and 0xFF) shl 16) or
+                    ((raw[pos + 2].toInt() and 0xFF) shl 8) or
+                    (raw[pos + 3].toInt() and 0xFF)
+                val dataStart = pos + 4
+                if (nalLength <= 0 || dataStart + nalLength > rawLength) break
+                raw[pos] = 0
+                raw[pos + 1] = 0
+                raw[pos + 2] = 0
+                raw[pos + 3] = 1
+                pos = dataStart + nalLength
+                validEnd = pos
+            }
+            return validEnd
+        }
+
         var pos = 0
         var outLen = 0
         while (pos + nalLengthSize <= rawLength) {
@@ -260,8 +302,11 @@ class FlvHevcExtractor : Extractor {
             outLen += 4 + nalLength
             pos += nalLength
         }
-        if (outLen == 0) return ByteArray(0)
-        val out = ByteArray(outLen)
+        if (outLen == 0) return 0
+        if (scratchAnnexBBuf.size < outLen) {
+            scratchAnnexBBuf = ByteArray(maxOf(outLen, scratchAnnexBBuf.size * 2))
+        }
+        val out = scratchAnnexBBuf
         pos = 0
         var outPos = 0
         while (pos + nalLengthSize <= rawLength) {
@@ -277,7 +322,7 @@ class FlvHevcExtractor : Extractor {
             outPos += nalLength
             pos += nalLength
         }
-        return out
+        return outPos
     }
 
     // ---- Audio ----
@@ -290,9 +335,9 @@ class FlvHevcExtractor : Extractor {
             input.skipFully(tagDataSize)
             return
         }
-        val hdr = ParsableByteArray(2)
+        val hdr = audioSubHeaderBuf
         input.readFully(hdr.data, 0, 2)
-        hdr.setPosition(0)
+        hdr.reset(hdr.data, 2)
 
         val firstByte = hdr.readUnsignedByte()
         val soundFormat = (firstByte shr 4) and 0x0F

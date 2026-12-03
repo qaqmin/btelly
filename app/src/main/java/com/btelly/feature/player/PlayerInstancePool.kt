@@ -309,20 +309,16 @@ object PlayerInstancePool {
     }
 
     fun createRenderersFactory(context: Context): DefaultRenderersFactory {
+        val compatMode = PlayerSettingsStore.load(context).hardwareCompatMode
+        val hwProfile = com.btelly.core.common.media.DeviceHardwareProfile.resolve(compatMode)
         return object : DefaultRenderersFactory(context.applicationContext) {
             init {
-                // 硬解优先链路：流选择层（VideoCodecSupport.orderCandidates）已保证尽量选有硬解的编码，
-                // 这里在渲染器层显式强化：允许解码器回退兜底（避免硬解瞬时失败导致无法播放），
-                // 同时优先选用扩展解码器（ExtensionRendererMode.PREFER）——在无 ffmpeg 扩展依赖时，
-                // 其效果等同把硬件 MediaCodec 渲染器排在最前。
                 setEnableDecoderFallback(true)
                 setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
                 // 硬件兼容策略收口：仅在命中全志/弱板兼容模式时强制关闭异步 MediaCodec 适配器
                 // （绕过 OMX.allwinner 在 SDK≥31 上 setPortMode(DynamicANWBuffer) 失败退化为 CPU 拷贝）；
                 // 通用高性能设备（Amlogic / Rockchip / 高通车机等）保留 Media3 默认异步路径以释放 4K/60fps 吞吐。
-                val compatMode = PlayerSettingsStore.load(context).hardwareCompatMode
-                val hwProfile = com.btelly.core.common.media.DeviceHardwareProfile.resolve(compatMode)
                 if (hwProfile.disableAsyncMediaCodec) {
                     runCatching {
                         (getCodecAdapterFactory() as? androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory)
@@ -332,7 +328,6 @@ object PlayerInstancePool {
                     }
                 }
 
-                // 构建期可观测性：记录芯片策略与检测到的硬解集合，便于诊断"是否落到软解"。
                 val hwCodecs = runCatching { VideoCodecSupport.getHardwareSupportedCodecs() }
                     .getOrDefault(emptySet())
                 AppLog.i(
@@ -341,6 +336,61 @@ object PlayerInstancePool {
                         "chipset=${hwProfile.detectedFamily} compatMode=${hwProfile.userMode} " +
                         "disableAsync=${hwProfile.disableAsyncMediaCodec} hwCodecs=$hwCodecs"
                 )
+            }
+
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+            ) {
+                if (!hwProfile.disableAsyncMediaCodec) {
+                    super.buildVideoRenderers(
+                        context,
+                        extensionRendererMode,
+                        mediaCodecSelector,
+                        enableDecoderFallback,
+                        eventHandler,
+                        eventListener,
+                        allowedVideoJoiningTimeMs,
+                        out,
+                    )
+                    return
+                }
+                // 全志/弱板兼容渲染器：实测 OMX.allwinner.hevc 管线平均延迟 ~1.19s，
+                // 默认 MediaCodecVideoRenderer 在迟到 >500ms 时频繁触发 controlFlush 清空整个 GOP，
+                // 表现为每 4 秒卡顿跳帧一次。放宽关键帧清空阈值至 2.5s，优先温和丢单帧追赶。
+                val videoRenderer = object : androidx.media3.exoplayer.video.MediaCodecVideoRenderer(
+                    androidx.media3.exoplayer.video.MediaCodecVideoRenderer.Builder(context)
+                        .setMediaCodecSelector(mediaCodecSelector)
+                        .setCodecAdapterFactory(getCodecAdapterFactory())
+                        .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                        .setEnableDecoderFallback(enableDecoderFallback)
+                        .setEventHandler(eventHandler)
+                        .setEventListener(eventListener)
+                        .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+                ) {
+                    override fun shouldDropBuffersToKeyframe(
+                        earlyUs: Long,
+                        elapsedRealtimeUs: Long,
+                        isLastBuffer: Boolean
+                    ): Boolean {
+                        return !isLastBuffer && earlyUs < -2_500_000L
+                    }
+
+                    override fun shouldDropOutputBuffer(
+                        earlyUs: Long,
+                        elapsedRealtimeUs: Long,
+                        isLastBuffer: Boolean
+                    ): Boolean {
+                        return !isLastBuffer && earlyUs < -60_000L
+                    }
+                }
+                out.add(videoRenderer)
             }
 
             override fun buildAudioSink(

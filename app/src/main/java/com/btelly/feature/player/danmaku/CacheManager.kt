@@ -91,11 +91,25 @@ internal class CacheManager(
 
     private val handler: Handler = CacheHandler(thread.looper)
 
+    private val isLowRamOrWeakBoard: Boolean = run {
+        val compatMode = com.btelly.feature.player.settings.PlayerSettingsStore.load(appContext).hardwareCompatMode
+        val weakBoard = com.btelly.core.common.media.DeviceHardwareProfile.resolve(compatMode).disableAsyncMediaCodec
+        val totalRamBytes = runCatching {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(mi)
+            mi.totalMem
+        }.getOrDefault(0L)
+        weakBoard || (totalRamBytes in 1L..(2_560L * 1024L * 1024L))
+    }
+
     private val bitmapBudget = BitmapMemoryBudget(
         resolveDanmakuBitmapBudgetBytes(
             screenWidth = appContext.resources.displayMetrics.widthPixels,
             screenHeight = appContext.resources.displayMetrics.heightPixels,
-        )
+        ).let { base ->
+            if (isLowRamOrWeakBoard) minOf(base, 20L * 1024L * 1024L) else base
+        }
     )
     private val pool = BitmapPool(
         maxBytes = bitmapBudget.maxBytes,

@@ -177,14 +177,31 @@ internal class DanmakuEngine(
                 ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate
         }.getOrNull()?.takeIf { it >= 30f } ?: 60f
 
+    /** 弱板兼容或 <=2.5GB 内存 TV 盒子：收紧同屏弹幕与单帧建图配额，避免 GPU 位图上传拥塞和 Swap 抖动。 */
+    private val isWeakDanmakuBoard: Boolean = run {
+        val compatMode = com.btelly.feature.player.settings.PlayerSettingsStore.load(appContext).hardwareCompatMode
+        val weakChip = com.btelly.core.common.media.DeviceHardwareProfile.resolve(compatMode).disableAsyncMediaCodec
+        val totalRamBytes = runCatching {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(mi)
+            mi.totalMem
+        }.getOrDefault(0L)
+        weakChip || (totalRamBytes in 1L..(2_560L * 1024L * 1024L))
+    }
+
     /**
-     * 自适应同屏上限：下限 [ADAPTIVE_FLOOR]，按渲染帧率自动增减，硬顶 [ADAPTIVE_CEILING]。
+     * 自适应同屏上限：弱板盒子收紧到 24~80（种子 48），主流设备维持 100~400。
      * 用户显式配置 DanmakuConfig.maxOnScreen > 0 时固定不走自适应。
      */
     private val adaptiveOnScreenLimit = AdaptiveOnScreenLimit(
-        seed = if (isTvDevice) DEFAULT_TV_MAX_ON_SCREEN else DEFAULT_MAX_ON_SCREEN,
-        floor = ADAPTIVE_FLOOR,
-        ceiling = ADAPTIVE_CEILING,
+        seed = when {
+            isWeakDanmakuBoard -> WEAK_BOARD_SEED_MAX_ON_SCREEN
+            isTvDevice -> DEFAULT_TV_MAX_ON_SCREEN
+            else -> DEFAULT_MAX_ON_SCREEN
+        },
+        floor = if (isWeakDanmakuBoard) WEAK_BOARD_ADAPTIVE_FLOOR else ADAPTIVE_FLOOR,
+        ceiling = if (isWeakDanmakuBoard) WEAK_BOARD_ADAPTIVE_CEILING else ADAPTIVE_CEILING,
         refreshHz = displayRefreshHz,
     )
 
@@ -1821,7 +1838,7 @@ internal class DanmakuEngine(
         val nowMsForRetry = currentPositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         var scanBudget = minOf(uncachedActive.size, MAX_UNCACHED_SCAN_PER_FRAME)
         while (uncachedActive.isNotEmpty() && requested < MAX_CACHE_REQUESTS_PER_FRAME && scanBudget-- > 0) {
-            if (cacheManager.queueDepth() >= MAX_CACHE_QUEUE_DEPTH) return
+            if (cacheManager.queueDepth() >= (if (isWeakDanmakuBoard) 20 else MAX_CACHE_QUEUE_DEPTH)) return
             val item = uncachedActive.removeFirst()
             if (!item.inActive) continue // 已退场，stale 条目直接丢弃
             if (item.cacheRetryNotBeforeMs > nowMsForRetry) {
@@ -1845,8 +1862,8 @@ internal class DanmakuEngine(
         val nowMs = currentPositionMs.coerceAtMost(Int.MAX_VALUE.toLong() - PREFETCH_WINDOW_MS).toInt()
         val prefetchDeadlineMs = nowMs + PREFETCH_WINDOW_MS
         var prefetchRequested = 0
-        while (prefetchCursor < items.size && prefetchRequested < MAX_PREFETCH_REQUESTS_PER_FRAME) {
-            if (cacheManager.queueDepth() >= MAX_CACHE_QUEUE_DEPTH) return
+        while (prefetchCursor < items.size && prefetchRequested < (if (isWeakDanmakuBoard) 3 else MAX_PREFETCH_REQUESTS_PER_FRAME)) {
+            if (cacheManager.queueDepth() >= (if (isWeakDanmakuBoard) 20 else MAX_CACHE_QUEUE_DEPTH)) return
             val item = items[prefetchCursor]
             if (item.timeMs() > prefetchDeadlineMs) break
             prefetchCursor++
@@ -2282,9 +2299,12 @@ internal class DanmakuEngine(
         private const val DEFAULT_TV_MAX_ON_SCREEN = 100
         private const val DEFAULT_MAX_ON_SCREEN = 160
 
-        /** 自适应同屏上限的下限/硬顶。 */
+        /** 自适应同屏上限的下限/硬顶（通用设备 vs 弱板/2GB 设备）。 */
         private const val ADAPTIVE_FLOOR = 100
         private const val ADAPTIVE_CEILING = 400
+        private const val WEAK_BOARD_SEED_MAX_ON_SCREEN = 48
+        private const val WEAK_BOARD_ADAPTIVE_FLOOR = 24
+        private const val WEAK_BOARD_ADAPTIVE_CEILING = 80
 
         /**
          * 同屏软上限之上允许的即时入场余量：满员时若轨道恰好可用，仍可入场至该硬顶。
