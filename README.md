@@ -108,6 +108,13 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.7 — Native ExoPlayer CCTV Playback & Public Free IPTV Sources
+
+> ### 📺 Hardware-Decoded Live TV · Zero X5 WebView Hangs + Public M3U Channels
+> - **Fixed CCTV Infinite Loading Permanently**: Replaces X5 WebView MSE playback with a 1×1 headless System WebView `.m3u8` sniffer that immediately stops once the official CCTV HLS URL is captured, handing the stream to native hardware-accelerated **Media3 ExoPlayer**.
+> - **Built-In Free Public IPTV Playlists**: Asynchronously loads open-source public M3U playlists (`Guovin/iptv-api`, `IPTV-CN`, `iptv-org` with 6-hour local cache & mirror fallback), adding Satellite, Regional, HK/Macau, and public FTA channels alongside official CCTV.
+> - **Multi-Line Auto-Failover**: Aggregates backup URLs per channel with automatic failover on error/buffer timeout and manual line switching via the `MENU` key.
+
 ## 🆕 v4.0.6 — Refreshed Adaptive Icon, 16:9 TV Banner & Built-In 6-Icon Switcher
 
 > ### 🖼️ Built for Both Square and Circular TV Launchers
@@ -234,6 +241,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.7 | 2026-12-04 | 📺 **Native ExoPlayer CCTV & Free Public IPTV** — eliminates X5 infinite loading · hardware HLS playback · public M3U channels with auto-failover |
 | v4.0.6 | 2026-12-04 | 🖼️ **Refreshed Icon & 6-Icon Switcher** — Neon Ribbon B adaptive icon + 16:9 TV banner · 6 switchable icons in Settings · instant in-app logo sync |
 | v4.0.5 | 2026-12-04 | 📡 **Real-Time Live Follow & Clean Categories** — parallel follow refresh · strict live/offline split · strips shopping/interactive live tabs |
 | v4.0.4 | 2026-12-04 | ❤️ **Restored Live "My Follows"** — exempts followed streamers from feed filter · preserves header when 0 live |

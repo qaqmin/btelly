@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/marmot_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -10,9 +11,21 @@
     <!-- WebView 容器：直播页面在此渲染 -->
     <FrameLayout
         android:id="@+id/webview_wrapper"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:alpha="0"
+        android:focusable="false"
+        android:clickable="false" />
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/native_player_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/black" />
+        android:background="@color/black"
+        android:focusable="false"
+        app:use_controller="false"
+        app:resize_mode="fit"
+        app:shutter_background_color="@color/black" />
 
     <!-- 全黑遮罩：非 CCTV 整页劫持加载期间盖住官网网页，视频就绪后移除，避免网页 UI 闪现 -->
     <View

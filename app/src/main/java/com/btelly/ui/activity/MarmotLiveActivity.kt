@@ -1,11 +1,10 @@
 package com.btelly.ui.activity
 
-import com.btelly.core.common.json.GsonHolder
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.os.Bundle
+import android.net.Uri
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -13,57 +12,68 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.widget.ArrayAdapter
+import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.google.gson.Gson
-import com.btelly.feature.marmot.quality.CctvQualityProvider
-import com.btelly.feature.marmot.quality.LiveQualityProvider
-import com.btelly.feature.marmot.quality.MarmotQualityProvider
-import com.btelly.core.common.log.AppLog
 import com.btelly.core.common.ext.toast
+import com.btelly.core.common.log.AppLog
 import com.btelly.core.ui.base.BaseActivity
 import com.btelly.databinding.ActivityMarmotLiveBinding
 import com.btelly.feature.marmot.MarmotCloudUpdate
-import com.btelly.feature.marmot.MarmotJsBridge
 import com.btelly.feature.marmot.MarmotLiveData
 import com.btelly.feature.marmot.domain.HzItem
 import com.btelly.feature.marmot.domain.MarmotModels.Live
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
+import com.btelly.feature.marmot.iptv.IptvSourceRepository
+import com.btelly.feature.marmot.quality.CctvQualityProvider
+import com.btelly.feature.marmot.quality.LiveQualityProvider
+import com.btelly.feature.marmot.web.WebEngine
 import com.btelly.ui.adapter.QualityAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /**
- * TV 直播主界面（对标参考 utao `LiveActivity.java`，基于系统 WebView）。
+ * v4.0.7 TV 直播主界面 — 全原生 Media3 ExoPlayer 硬件解码 + 公开免费 IPTV 直播源引擎。
  *
- * 核心能力：
- * 1. **播放**：系统 WebView 加载官网直播页（如 tv.cctv.com），[MarmotWebViewClient] 注入 tv.user.js 劫持播放。
- * 2. **频道列表**（确认键弹）：[showChannelMenu] 显示分组+频道，D-pad 左右切分组、上下选频道。
- * 3. **画质选择**（菜单键弹）：[showQualityMenu] 横向列表，数据来自页面 JS 上报的 videoQuality。
- * 4. **切台**：上下左右键触发 [goNext]，调 [MarmotLiveData.liveNext] 四向环形切台，延迟 1s 加载防抖。
- *
- * 按键映射（按需求，与参考不同）：
- * - **确认键(OK/ENTER)** → [showChannelMenu] 频道列表
- * - **菜单键(MENU)** → [showQualityMenu] 画质选择
- * - **上下左右** → [goNext] 切台 + 转发页面脚本
- * - **返回键** → 关闭浮层/退出
+ * 核心升级（彻底根治 X5 WebView 假死与 MSE 缓冲空洞无限转圈）：
+ * 1. **官方央视直抓原生播放**：使用 1×1 轻量无头系统 WebView（彻底绕开 X5 TBS）瞬时拦截 CCTV 官方
+ *    `liveplayer.js` 生成的实时 `.m3u8` 地址，立即停掉 WebView 并交由原生 Media3 ExoPlayer 硬件解码。
+ * 2. **内置公开免费 IPTV 直播源**：异步拉取开源公益 M3U 播放列表（卫视 / 港澳 / 地方 / 公开频道 / 央视备用源），
+ *    同一频道多条备用线路自动故障转移，支持 `MENU` 键手动切画质或切线路。
  */
+@OptIn(UnstableApi::class)
 class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     companion object {
         private const val TAG = "MarmotLiveActivity"
-        /** DataStore key：上次观看频道的 URL（下次进直播恢复）。 */
         private const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
+        private const val SNIFF_TIMEOUT_MS = 10_000L
+        private const val BUFFER_TIMEOUT_MS = 12_000L
 
-        /** 启动入口。 */
         fun start(context: Context) {
-            // 青少年模式：休息期间拦截 TV 直播入口
             com.btelly.core.common.content.TeenModeTimer.consumeBlockReason()?.let {
                 context.toast(it)
                 return
@@ -71,33 +81,29 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             context.startActivity(Intent(context, MarmotLiveActivity::class.java))
         }
 
-        /** CCTV 官方直播播放器脚本（createLivePlayer 来源）。 */
         private val CCTV_PLAYER_SCRIPTS = listOf(
             "https://r.img.cctvpic.com/photoAlbum/templet/js/jquery-1.7.2.min.js",
             "https://js.player.cntv.cn/creator/swfobject.js",
             "https://js.player.cntv.cn/creator/liveplayer.js"
         )
 
-        /** 从 url 提取 CCTV 频道 id：`https://tv.cctv.com/live/cctv13/` → `cctv13`；非 CCTV 返回 null。 */
         fun extractCctvChannelId(url: String): String? =
             Regex("""tv\.cctv\.com/live/([a-zA-Z0-9]+)""", RegexOption.IGNORE_CASE)
                 .find(url)?.groupValues?.getOrNull(1)
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val gson = GsonHolder.DEFAULT
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** 青少年模式：直播期间每 15 秒结算观看时长，达上限触发休息退出。 */
     private val teenModeTicker = object : Runnable {
         override fun run() {
             com.btelly.core.common.content.TeenModeTimer.tick()
             if (com.btelly.core.common.content.TeenModeTimer.isResting()) {
                 val restMin = com.btelly.core.common.content.TeenModeTimer.getRestLimitMin().coerceAtLeast(1)
-                android.widget.Toast.makeText(this@MarmotLiveActivity, "请关闭电视注意休息，还需休息 $restMin 分钟", android.widget.Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MarmotLiveActivity, "请关闭电视注意休息，还需休息 $restMin 分钟", Toast.LENGTH_SHORT).show()
                 finish()
                 return
             }
-            // 公益广告触发：启动锁死播放，原 CCTV 进入后台暂停，回来 onResume 重新加载当前频道
             if (com.btelly.core.common.content.TeenModeTimer.checkAndConsumePsasTrigger()) {
                 com.btelly.core.common.content.PsasRepository.launchRandomPsas(this@MarmotLiveActivity)
             }
@@ -105,250 +111,380 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
     }
 
-    /** 当前播放频道。 */
     private var currentVod: Vod? = null
-    /** 全部分组（频道列表数据）。 */
     private val provinces = ArrayList<Live>()
-    /** 频道列表当前选中的分组索引。 */
     private var currentProvinceIndex = 0
-    /** 频道列表是否显示。 */
     private var isChannelMenuShowing = false
-    /** 画质列表是否显示。 */
     private var isQualityMenuShowing = false
-    /** 页面上报的画质数据（JSON 字符串）。 */
-    private var videoQualityData: String? = null
-    /** 已自动应用最高画质的频道 URL（避免重复执行）。 */
-    private var lastQualityAppliedUrl: String? = null
-    /** CCTV 画质 Provider（写死 4 档，createLivePlayer 的 br 参数来源）。 */
+    private var currentDirectLineIndex = 0
+    private var activePlayGeneration = 0
+    private var sniffResolvedForGen = -1
+
     private val cctvQualityProvider = CctvQualityProvider { playCurrent() }
-    /** 两次返回退出计时（对标 PlayerActivity.setupBackHandler）。 */
     private var exitTime: Long = 0
     private val exitInterval = 2000L
 
-    /** 切台防抖：延迟 1s 后真正加载（避免快速连按）。 */
-    private val switchChannelRunnable = Runnable {
-        // 切台走 playCurrent（统一保存 URL 记录，以便下次恢复）
-        playCurrent()
+    private val switchChannelRunnable = Runnable { playCurrent() }
+
+    private val sniffTimeoutRunnable = Runnable {
+        val vod = currentVod ?: return@Runnable
+        AppLog.w(TAG, "CCTV 官方流嗅探超时 (${vod.name})，尝试切换公开备用源")
+        stopSnifferWebView()
+        if (!tryFallbackToPublicCctv(vod)) {
+            binding.progressBar.visibility = View.GONE
+            Toast.makeText(this, "当前频道加载超时，按方向键切台或重试", Toast.LENGTH_SHORT).show()
+        }
     }
 
-    private var webEngine: com.btelly.feature.marmot.web.WebEngine? = null
-
-    /** JS 桥回调实现。 */
-    private val jsCallbacks = object : MarmotJsBridge.Callbacks {
-        override fun onVideoQuality(rawData: String) {
-            videoQualityData = rawData
-            AppLog.i(TAG, "收到画质数据（${rawData.length} 字符）: ${rawData.take(120)}")
-            Log.i(TAG, "收到画质数据（${rawData.length} 字符）")
-            // 自动切换到最高画质：JS 桥回调在子线程，必须切主线程执行 evaluateJavascript
-            runOnUiThread { applyBestQualityOnce(rawData) }
+    private val bufferTimeoutRunnable = Runnable {
+        val vod = currentVod ?: return@Runnable
+        if (vod.isDirectStream && tryNextDirectLine(vod, reason = "缓冲超时")) {
+            return@Runnable
         }
-        override fun onEvalJs(js: String) {
-            runOnUiThread { webEngine?.evaluateJavascript(js) }
-        }
-        override fun onSimulateKey(keyCodeStr: String) {
-            // 页面请求模拟按键（数字），参考 BaseActivity.keyEventAll
-            try {
-                val keyCode = keyCodeStr.toInt()
-                Thread {
-                    try {
-                        val inst = android.app.Instrumentation()
-                        inst.sendKeyDownUpSync(keyCode)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "模拟按键失败: $keyCode", e)
-                    }
-                }.start()
-            } catch (e: NumberFormatException) {
-                // key 事件支持映射（SPACE/F），参考 keyCodeMap
-                val mapped = when (keyCodeStr) {
-                    "SPACE" -> KeyEvent.KEYCODE_SPACE
-                    "F" -> KeyEvent.KEYCODE_F
-                    else -> return
-                }
-                Thread {
-                    try {
-                        android.app.Instrumentation().sendKeyDownUpSync(mapped)
-                    } catch (e: Exception) { }
-                }.start()
-            }
-        }
+        AppLog.w(TAG, "原生播放缓冲超时: ${vod.name}")
     }
-    private lateinit var jsBridge: MarmotJsBridge
+
+    private var exoPlayer: ExoPlayer? = null
+    private var snifferWebView: WebView? = null
+
+    private val streamHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     override fun getViewBinding(): ActivityMarmotLiveBinding =
         ActivityMarmotLiveBinding.inflate(layoutInflater)
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun initView() {
-        jsBridge = MarmotJsBridge(this, jsCallbacks)
-        // 青少年模式：启动观看时长定时器
         mainHandler.postDelayed(teenModeTicker, 15_000L)
-        initWebView()
+        initNativePlayer()
+        initSnifferWebView()
         setupChannelMenu()
         setupQualityMenu()
         setupMenuDismiss()
     }
 
-    /** 创建并配置 WebView（对标参考 `BaseActivity.initWebView`）。
-     *  按 X5 内核是否加载选择系统 WebView 或 X5 WebView（WebEngine 封装）。 */
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun initWebView() {
-        // 对标参考 APP：已安装 X5（installLocalTbsCore 成功过）就直接用 X5 WebView，
-        // 不查 canLoadX5（内核加载是异步的，参考 APP 也是直接 new X5 WebView 让 SDK 自行加载）。
-        val useX5 = com.btelly.feature.marmot.x5.X5TbsDownloader.isInstalled(this)
-        Log.i(TAG, "WebView 内核：${if (useX5) "X5" else "系统"}")
-        val engine = com.btelly.feature.marmot.web.WebEngine(
-            context = this,
-            useX5 = useX5,
-            jsBridge = jsBridge,
-            onProgress = { progress ->
-                // 遮罩显示期间保持加载转圈可见（阶段文字由 videoCoverPollRunnable 按 <video> 是否创建判定）
-                if (binding.videoCover.visibility == View.VISIBLE) {
-                    binding.progressBar.visibility = View.VISIBLE
-                } else {
-                    binding.progressBar.visibility = if (progress in 1..99) View.VISIBLE else View.GONE
+    private fun initNativePlayer() {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 6_000,
+                /* maxBufferMs = */ 20_000,
+                /* bufferForPlaybackMs = */ 1_200,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000
+            )
+            .build()
+
+        val player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
+            .build()
+
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        binding.progressBar.visibility = View.VISIBLE
+                        mainHandler.removeCallbacks(bufferTimeoutRunnable)
+                        mainHandler.postDelayed(bufferTimeoutRunnable, BUFFER_TIMEOUT_MS)
+                    }
+                    Player.STATE_READY -> {
+                        mainHandler.removeCallbacks(bufferTimeoutRunnable)
+                        binding.progressBar.visibility = View.GONE
+                        hideVideoCover()
+                        AppLog.i(TAG, "ExoPlayer STATE_READY: ${currentVod?.name}")
+                    }
+                    Player.STATE_ENDED -> {
+                        mainHandler.removeCallbacks(bufferTimeoutRunnable)
+                        val vod = currentVod ?: return
+                        if (vod.isDirectStream) {
+                            tryNextDirectLine(vod, reason = "流已结束")
+                        }
+                    }
+                    Player.STATE_IDLE -> {
+                        mainHandler.removeCallbacks(bufferTimeoutRunnable)
+                    }
                 }
-            },
-            onPageLoaded = { url ->
-                // 注意：这里不再调用 showLiveName。
-                // 频道名提示已在 goNext / playCurrent / 频道列表选台时显示。
-                // 若在此再次显示，实机 WebView 加载慢时 onPageLoaded 可能在
-                // showLiveName 的 2s 隐藏计时触发后才回调，导致「频道名消失后又出现」的闪断。
-                // 因此页面加载完成仅负责驱动遮罩轮询，不再重复显示频道名。
-                // 页面加载完成：遮罩下的阶段文字由 videoCoverPollRunnable 按 <video> 是否创建判定，
-                // 这里无需干预，轮询已在 showVideoCover 启动
-                if (binding.videoCover.visibility == View.VISIBLE) {
-                    startVideoCoverPolling()
-                }
-            },
-            onShowCustomView = { customView ->
-                // 全屏视频：把播放器视图加到 fullscreenContainer，隐藏 WebView 容器
-                binding.fullscreenContainer.removeAllViews()
-                binding.fullscreenContainer.addView(
-                    customView,
-                    android.widget.FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-                binding.fullscreenContainer.visibility = View.VISIBLE
-                binding.webviewWrapper.visibility = View.GONE
-                // 注意：不再在此移除遮罩。onShowCustomView 可能在视频刚进全屏但尚未真正出画面时过早触发，
-                // 过早移除会露出仍在加载的网页。遮罩移除统一由 videoCoverPollRunnable 检测到
-                // <video> 真正播放（currentTime>0 连续 2 次）或 60s 兜底来主导。
-            },
-            onHideCustomView = {
-                binding.fullscreenContainer.removeAllViews()
-                binding.fullscreenContainer.visibility = View.GONE
-                binding.webviewWrapper.visibility = View.VISIBLE
             }
-        )
-        webEngine = engine
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    binding.progressBar.visibility = View.GONE
+                    hideVideoCover()
+                    AppLog.i(TAG, "原生视频出帧: ${videoSize.width}x${videoSize.height} (${currentVod?.name})")
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                mainHandler.removeCallbacks(bufferTimeoutRunnable)
+                AppLog.e(TAG, "ExoPlayer 播放异常: ${error.errorCodeName} / ${error.message}")
+                val vod = currentVod ?: return
+                if (vod.isDirectStream && tryNextDirectLine(vod, reason = error.errorCodeName)) {
+                    return
+                }
+                if (extractCctvChannelId(vod.url) != null && tryFallbackToPublicCctv(vod)) {
+                    return
+                }
+                binding.progressBar.visibility = View.GONE
+                Toast.makeText(
+                    this@MarmotLiveActivity,
+                    "线路不可用（${error.errorCodeName}），按上下键切台或按菜单键换线",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        })
+
+        exoPlayer = player
+        binding.nativePlayerView.player = player
+        binding.nativePlayerView.keepScreenOn = true
+    }
+
+    /**
+     * 1×1 无头系统 WebView（绝对不加载 X5 TBS），仅用于运行 CCTV 官方 `liveplayer.js`
+     * 并在 `shouldInterceptRequest` 中瞬间捕获 `.m3u8` 直播流地址。
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun initSnifferWebView() {
+        val wv = WebView(this)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            userAgentString = WebEngine.DESKTOP_UA
+            blockNetworkImage = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+        wv.webViewClient = object : WebViewClient() {
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                handler?.proceed()
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
+                val lower = url.lowercase()
+                // 捕获真实视频 HLS 主/子播放列表，过滤纯音频流
+                if (lower.contains(".m3u8") && !lower.contains("/audio/")) {
+                    val gen = activePlayGeneration
+                    if (sniffResolvedForGen != gen) {
+                        sniffResolvedForGen = gen
+                        val headers = request.requestHeaders?.toMap().orEmpty()
+                        AppLog.i(TAG, "嗅探到 CCTV 官方 HLS 流: ${url.take(120)}")
+                        mainHandler.post {
+                            if (gen == activePlayGeneration && !isFinishing && !isDestroyed) {
+                                mainHandler.removeCallbacks(sniffTimeoutRunnable)
+                                stopSnifferWebView()
+                                playNativeStream(
+                                    streamUrl = url,
+                                    referer = headers["Referer"] ?: "https://tv.cctv.com/",
+                                    origin = headers["Origin"] ?: "https://tv.cctv.com"
+                                )
+                            }
+                        }
+                    }
+                    // 返回空响应，阻止 WebView 内部继续拉流解码浪费 CPU/GPU
+                    return WebResourceResponse("text/plain", "utf-8", "".byteInputStream())
+                }
+                // 阻止 WebView 内部下载 TS 分片
+                if (lower.contains(".ts") && !lower.contains(".js")) {
+                    return WebResourceResponse("text/plain", "utf-8", "".byteInputStream())
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+        }
+        snifferWebView = wv
+        binding.webviewWrapper.removeAllViews()
         binding.webviewWrapper.addView(
-            engine.view,
+            wv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
-        engine.requestFocus()
+    }
+
+    private fun stopSnifferWebView() {
+        snifferWebView?.let { wv ->
+            runCatching {
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+            }
+        }
     }
 
     override fun initData() {
-        // 协程：云端更新 + 加载频道 + 播放首个频道
-        CoroutineScope(Dispatchers.Main).launch {
-            // 1. 云端更新 tv-web（静默失败，用内置种子兜底）
-            val updated = withContext(Dispatchers.IO) {
+        activityScope.launch {
+            withContext(Dispatchers.IO) {
                 runCatching { MarmotCloudUpdate.checkAndUpdateRes(this@MarmotLiveActivity) }
-                    .onFailure { AppLog.e(TAG, "云端更新异常: ${it.javaClass.simpleName}: ${it.message}", it) }
-                    .getOrDefault(false)
             }
-            AppLog.i(TAG, "initData: 云端更新结果=$updated")
-            // 2. 加载频道表
             val loaded = withContext(Dispatchers.IO) { MarmotLiveData.load(this@MarmotLiveActivity) }
-            AppLog.i(TAG, "initData: 频道表加载结果=$loaded")
-            if (!loaded) {
-                AppLog.e(TAG, "initData: 频道数据加载失败，请检查网络/明文流量权限/filesDir 是否损坏")
-                Toast.makeText(this@MarmotLiveActivity, "频道数据加载失败", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
             provinces.clear()
-            // 方案 C（CCTV 优先）：只保留能用 createLivePlayer 播放的 CCTV 频道
-            // （url 含 tv.cctv.com/live/）。省台/央视频等暂不显示（后续逐站点维护再加）。
-            // PR #53 曾在此「放开全部频道」，属贡献者自述的逐站点实测状态，暂不采纳，
-            // 待实测收敛为白名单后再放开；下方 playCurrent 的 Marmot 整页劫持分支与
-            // 全黑遮罩机制保留，为后续放开做预留。
-            val allLives = MarmotLiveData.getLives()
-            var cctvIndex = 0
-            for (live in allLives) {
-                // 筛选该分组下 url 是 tv.cctv.com/live/ 的频道，重建 Vod 的导航索引
-                val cctvVods = live.vods.filter { extractCctvChannelId(it.url) != null }
-                if (cctvVods.isEmpty()) continue
-                // 构造只含 CCTV 频道的分组副本（重新编 tagIndex/detailIndex）
-                val filteredLive = Live(tag = live.tag, name = live.name, index = cctvIndex,
-                    vods = cctvVods.toMutableList())
-                cctvVods.forEachIndexed { j, vod ->
-                    vod.tagIndex = cctvIndex
-                    vod.detailIndex = j
-                    vod.key = "${cctvIndex}_$j"
+
+            // 1. 优先加载官方央视 CCTV 频道组（永远排第 1，秒开不等待外网 M3U）
+            if (loaded) {
+                val allLives = MarmotLiveData.getLives()
+                var idx = 0
+                for (live in allLives) {
+                    val cctvVods = live.vods.filter { extractCctvChannelId(it.url) != null }
+                    if (cctvVods.isEmpty()) continue
+                    val filteredLive = Live(
+                        tag = live.tag,
+                        name = if (live.name == "央视") "央视官方" else live.name,
+                        index = idx,
+                        vods = cctvVods.toMutableList()
+                    )
+                    provinces.add(filteredLive)
+                    idx++
                 }
-                provinces.add(filteredLive)
-                cctvIndex++
             }
-            AppLog.i(TAG, "initData: CCTV 频道过滤后 ${provinces.size} 个分组，" +
-                "${provinces.sumOf { it.vods.size }} 个频道")
+
             if (provinces.isEmpty()) {
-                Toast.makeText(this@MarmotLiveActivity, "无 CCTV 频道数据", Toast.LENGTH_SHORT).show()
-                return@launch
+                // 内置保底 CCTV 1-17 列表，防止本地配置异常
+                val fallbackVods = (1..17).map { n ->
+                    Vod(name = "CCTV-$n", url = "https://tv.cctv.com/live/cctv$n/")
+                }.toMutableList()
+                provinces.add(Live(tag = "cctv", name = "央视官方", index = 0, vods = fallbackVods))
             }
-            // 3. 恢复上次观看频道：优先按保存的 URL 反查（必须是 CCTV 频道），否则回退首个 CCTV 频道
+
+            reindexProvinces()
+
             val lastUrl = appSettings.getCachedString(KEY_LAST_CHANNEL_URL, null)
-            currentVod = if (!lastUrl.isNullOrEmpty() && extractCctvChannelId(lastUrl) != null) {
+            currentVod = if (!lastUrl.isNullOrEmpty()) {
                 provinces.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
                     ?: provinces.first().vods.first()
             } else {
                 provinces.first().vods.first()
             }
-            if (currentVod == null) {
-                Toast.makeText(this@MarmotLiveActivity, "无频道数据", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
+
             playCurrent()
-            Toast.makeText(this@MarmotLiveActivity, "已支持遥控器上下左右可快速切台", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@MarmotLiveActivity, "原生硬解已启用 · OK 选台 / MENU 切画质或线路", Toast.LENGTH_SHORT).show()
+
+            // 2. 后台异步拉取开源公开免费 IPTV 源（卫视 / 港澳 / 地方 / 公开频道 / 央视备用源）
+            val publicGroups = withContext(Dispatchers.IO) {
+                runCatching { IptvSourceRepository.loadPublicGroups(this@MarmotLiveActivity) }
+                    .onFailure { AppLog.w(TAG, "加载公开 IPTV 源失败: ${it.message}") }
+                    .getOrDefault(emptyList())
+            }
+            if (publicGroups.isNotEmpty() && !isFinishing && !isDestroyed) {
+                provinces.addAll(publicGroups)
+                reindexProvinces()
+                val totalExtra = publicGroups.sumOf { it.vods.size }
+                AppLog.i(TAG, "已合并公开免费 IPTV 源：${publicGroups.size} 组 / $totalExtra 频道")
+                if (isChannelMenuShowing) {
+                    groupAdapter.submitList(provinces.toList())
+                }
+            }
         }
     }
 
-    /** 播放当前频道，并记录 URL 以便下次恢复（对标参考 `HistoryDaoX.updateChannel`）。 */
+    private fun reindexProvinces() {
+        provinces.forEachIndexed { gIdx, live ->
+            live.index = gIdx
+            live.vods.forEachIndexed { vIdx, vod ->
+                vod.tagIndex = gIdx
+                vod.detailIndex = vIdx
+                vod.key = "${gIdx}_$vIdx"
+            }
+        }
+    }
+
     private fun playCurrent() {
         val vod = currentVod ?: return
         mainHandler.removeCallbacks(switchChannelRunnable)
-        // CCTV 直播频道（tv.cctv.com/live/）：用 createLivePlayer 干净 HTML 播放（画质可切，对标 v1.5.8）；
-        // 其它频道：维持原 Marmot 方式（加载完整页面 + tv.user.js 劫持）。
-        val channelId = extractCctvChannelId(vod.url)
-        if (channelId != null) {
-            val baseUrl = "https://tv.cctv.com/live/$channelId/m/" +
-                "#${com.btelly.feature.marmot.web.MarmotSystemWebViewClient.BTELLY_CCTV_NATIVE_MARKER}"
-            val html = buildCctvPlayerHtml(channelId, cctvQualityProvider.current.br)
-            AppLog.i(TAG, "playCurrent: CCTV 原生播放 channelId=$channelId quality=${cctvQualityProvider.current.label}")
-            // CCTV 自构 HTML 无网页闪现，确保清掉可能残留的遮罩
-            hideVideoCover()
-            webEngine?.loadDataWithBaseURL(baseUrl, html)
-        } else {
-            AppLog.i(TAG, "playCurrent: Marmot 模式 url=${vod.url}")
-            // 非 CCTV 整页劫持：先显示全黑遮罩，并确保遮罩真正绘制上屏后再加载官网网页，
-            // 避免 WebView 首帧快于遮罩布局导致官网网页闪现
-            showVideoCover {
-                webEngine?.loadUrl(vod.url)
-            }
-        }
+        mainHandler.removeCallbacks(sniffTimeoutRunnable)
+        mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        stopSnifferWebView()
+
+        val gen = ++activePlayGeneration
+        sniffResolvedForGen = -1
+        currentDirectLineIndex = 0
+
+        binding.progressBar.visibility = View.VISIBLE
         showLiveName(vod.name)
-        // 记录上次观看频道（IO 写入，不阻塞）
         appSettings.putStringAsync(KEY_LAST_CHANNEL_URL, vod.url)
+
+        val channelId = extractCctvChannelId(vod.url)
+        if (channelId != null && !vod.isDirectStream) {
+            AppLog.i(TAG, "playCurrent[CCTV原生硬解]: channelId=$channelId quality=${cctvQualityProvider.current.label}")
+            val baseUrl = "https://tv.cctv.com/live/$channelId/m/#btelly-cctv-native"
+            val html = buildCctvPlayerHtml(channelId, cctvQualityProvider.current.br)
+            mainHandler.postDelayed(sniffTimeoutRunnable, SNIFF_TIMEOUT_MS)
+            snifferWebView?.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+        } else {
+            val urls = if (vod.backupUrls.isNotEmpty()) vod.backupUrls else listOf(vod.url)
+            val targetUrl = urls.getOrNull(currentDirectLineIndex) ?: vod.url
+            AppLog.i(TAG, "playCurrent[公开直连]: ${vod.name} 线路 1/${urls.size} url=${targetUrl.take(90)}")
+            playNativeStream(targetUrl, referer = null, origin = null)
+        }
     }
 
-    /**
-     * 构造 CCTV 直播播放 HTML（对标 v1.5.8 `CctvPlayerActivity.buildPlayerHtml`）。
-     *
-     * 加载 CCTV 官方 liveplayer.js，调 `createLivePlayer({t: channelId, br: 画质})` 初始化播放器。
-     * [br] 参数直接指定画质码率（1080/720/540/360），切画质 = 改 br 重建（真正切流，区别于 hzChoose 的 click 假切）。
-     */
-    @SuppressLint("SetJavaScriptEnabled")
+    private fun playNativeStream(streamUrl: String, referer: String?, origin: String?) {
+        val player = exoPlayer ?: return
+        val headers = LinkedHashMap<String, String>()
+        headers["User-Agent"] = WebEngine.DESKTOP_UA
+        if (!referer.isNullOrBlank()) headers["Referer"] = referer
+        if (!origin.isNullOrBlank()) headers["Origin"] = origin
+
+        val dataSourceFactory = OkHttpDataSource.Factory(streamHttpClient)
+            .setDefaultRequestProperties(headers)
+
+        val lower = streamUrl.lowercase()
+        val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
+        val mediaSource = if (lower.contains(".m3u8") || lower.contains("hls")) {
+            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            HlsMediaSource.Factory(dataSourceFactory)
+                .setAllowChunklessPreparation(true)
+                .createMediaSource(mediaItemBuilder.build())
+        } else {
+            DefaultMediaSourceFactory(dataSourceFactory)
+                .createMediaSource(mediaItemBuilder.build())
+        }
+
+        mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.postDelayed(bufferTimeoutRunnable, BUFFER_TIMEOUT_MS)
+        binding.progressBar.visibility = View.VISIBLE
+
+        player.stop()
+        player.setMediaSource(mediaSource)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun tryNextDirectLine(vod: Vod, reason: String): Boolean {
+        val urls = vod.backupUrls
+        if (urls.size <= 1) return false
+        val nextIdx = currentDirectLineIndex + 1
+        if (nextIdx >= urls.size) return false
+        currentDirectLineIndex = nextIdx
+        val nextUrl = urls[nextIdx]
+        AppLog.i(TAG, "自动切备用线路 (${reason}): ${vod.name} -> 线路 ${nextIdx + 1}/${urls.size}")
+        showLiveName("${vod.name} · 线路 ${nextIdx + 1}/${urls.size}")
+        playNativeStream(nextUrl, referer = null, origin = null)
+        return true
+    }
+
+    private fun tryFallbackToPublicCctv(cctvVod: Vod): Boolean {
+        val channelId = extractCctvChannelId(cctvVod.url)?.lowercase() ?: return false
+        val num = Regex("""cctv(\d+)""").find(channelId)?.groupValues?.getOrNull(1)
+        val backupGroup = provinces.firstOrNull { it.name == "央视备用源" } ?: return false
+        val matched = backupGroup.vods.firstOrNull { cand ->
+            val n = cand.name.lowercase().replace("-", "").replace(" ", "")
+            n == channelId || (num != null && (n.startsWith("cctv$num") && (n.length == 4 + num.length || !n[4 + num.length].isDigit())))
+        } ?: return false
+        AppLog.i(TAG, "CCTV 官方源回退至公开备用源: ${matched.name} (${matched.backupUrls.size} 条线路)")
+        val fallbackVod = Vod(name = "${cctvVod.name} (备用源)", url = matched.url).apply {
+            tagIndex = cctvVod.tagIndex
+            detailIndex = cctvVod.detailIndex
+            backupUrls = matched.backupUrls.toMutableList()
+            isDirectStream = true
+        }
+        currentVod = fallbackVod
+        currentDirectLineIndex = 0
+        showLiveName(fallbackVod.name)
+        playNativeStream(fallbackVod.url, referer = null, origin = null)
+        return true
+    }
+
     private fun buildCctvPlayerHtml(channelId: String, br: String): String {
         val scriptTags = CCTV_PLAYER_SCRIPTS.joinToString("\n") { url ->
             """              <script src="$url"></script>"""
@@ -358,17 +494,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             <html>
             <head>
               <meta charset="utf-8">
-              <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
               <title>B视机 $channelId</title>
-              <style>
-                html,body,#player{width:100%;height:100%;margin:0;padding:0;background:#000;overflow:hidden;}
-                #player{position:fixed;left:0;top:0;z-index:1;}
-                video,canvas,object,embed,iframe{
-                  position:fixed!important;left:0!important;top:0!important;
-                  width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;
-                  object-fit:contain!important;background:#000!important;
-                }
-              </style>
 $scriptTags
             </head>
             <body>
@@ -376,33 +502,19 @@ $scriptTags
               <script>
                 (function() {
                   var channel = '$channelId';
-                  function size() {
-                    return {
-                      w: Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0, 1280),
-                      h: Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0, 720)
-                    };
-                  }
                   function start() {
                     if (typeof createLivePlayer !== 'function') {
-                      console.log('btelly cctv wait createLivePlayer');
-                      setTimeout(start, 300);
+                      setTimeout(start, 200);
                       return;
                     }
-                    var s = size();
-                    var playerParas = {
-                      divId: 'player', w: s.w, h: s.h, t: channel,
+                    createLivePlayer({
+                      divId: 'player', w: 1280, h: 720, t: channel,
                       isAutoPlay: 'true', ruleVisible: 'false', br: '$br',
                       posterImg: '', isLive4k: 'false', isHttps: 'true', wmode: 'opaque',
                       hasBarrage: 'false', playerType: 'hw', webFullScreenOn: 'false',
                       isLeftBottom: 'false', jumpToApp: 'false', others: ''
-                    };
-                    console.log('btelly cctv createLivePlayer ' + channel + ' ' + s.w + 'x' + s.h + ' br=$br');
-                    createLivePlayer(playerParas);
+                    });
                   }
-                  window.addEventListener('resize', function() {
-                    var v = document.getElementsByTagName('video')[0];
-                    if (v) { v.play && v.play().catch(function(){}); }
-                  });
                   start();
                 })();
               </script>
@@ -411,133 +523,24 @@ $scriptTags
         """.trimIndent()
     }
 
-    /** 短暂显示频道名（2 秒后清除）。同一频道被 playCurrent / onPageLoaded 等多次调用时会重置计时，不会中途闪断。 */
     private fun showLiveName(name: String) {
         mainHandler.removeCallbacks(hideLiveNameRunnable)
         binding.liveName.text = name
         binding.liveName.visibility = View.VISIBLE
-        mainHandler.postDelayed(hideLiveNameRunnable, 2000)
+        mainHandler.postDelayed(hideLiveNameRunnable, 2200)
     }
 
     private val hideLiveNameRunnable = Runnable { binding.liveName.visibility = View.GONE }
 
-    // ==================== 全黑遮罩（非 CCTV 整页劫持加载期间盖住官网网页） ====================
-
-    /** 遮罩最常驻时长：超过后强制移除，防止视频迟迟不出导致黑屏卡死。 */
-    private val videoCoverTimeoutMs = 60_000L
-
-    /**
-     * 显示全黑遮罩盖住 WebView，避免非 CCTV 整页劫持加载期间闪现官网网页。
-     *
-     * 关键：用 [android.view.View.post] 确保遮罩**真正布局并绘制上屏**后再执行 [afterShown]
-     * （通常是加载官网网页），从而彻底盖住网页的加载/渲染过程，杜绝首帧闪现。
-     *
-     * 遮罩显示期间同时显示居中的加载进度转圈（[binding.progressBar]），给用户明确的加载提示。
-     * 视频就绪（[hideVideoCover] 由轮询检测到播放触发）或超时后自动移除。
-     */
-    private fun showVideoCover(afterShown: (() -> Unit)? = null) {
-        mainHandler.removeCallbacks(hideVideoCoverRunnable)
-        if (binding.videoCover.visibility != View.VISIBLE) {
-            binding.videoCover.visibility = View.VISIBLE
-        }
-        // 显示加载进度转圈与状态文字提示（位于遮罩之上）
-        binding.progressBar.visibility = View.VISIBLE
-        updateVideoCoverText("正在初始化…")
-        // 定时兜底：防止某些源视频迟迟不出导致遮罩一直黑屏
-        mainHandler.postDelayed(hideVideoCoverRunnable, videoCoverTimeoutMs)
-        // 遮罩绘制上屏后再执行 afterShown（loadUrl），确保网页全程在遮罩背后渲染
-        binding.videoCover.post {
-            if (binding.videoCover.visibility == View.VISIBLE) {
-                afterShown?.invoke()
-                // 遮罩期间持续轮询，按 <video> 是否创建/播放判定"正在加载网页/正在加载视频/就绪移除"
-                startVideoCoverPolling()
-            }
-        }
-    }
-
-    /** 移除遮罩（视频就绪或超时），并停止视频播放轮询。 */
     private fun hideVideoCover() {
-        mainHandler.removeCallbacks(hideVideoCoverRunnable)
-        mainHandler.removeCallbacks(videoCoverPollRunnable)
         if (binding.videoCover.visibility != View.GONE) {
             binding.videoCover.visibility = View.GONE
         }
-        // 遮罩移除时隐藏加载进度与状态文字
-        binding.progressBar.visibility = View.GONE
         binding.videoCoverText.visibility = View.GONE
     }
 
-    /** 更新遮罩层上的加载状态文字（仅遮罩显示期间生效）。 */
-    private fun updateVideoCoverText(text: String) {
-        if (binding.videoCover.visibility != View.VISIBLE) return
-        if (binding.videoCoverText.visibility != View.VISIBLE) {
-            binding.videoCoverText.visibility = View.VISIBLE
-        }
-        binding.videoCoverText.text = text
-    }
+    // ==================== 频道列表浮层（确认键弹出） ====================
 
-    private val hideVideoCoverRunnable = Runnable { hideVideoCover() }
-
-    /** 轮询检测页面 `<video>` 是否真正开始播放（持续播放），一旦确认即移除遮罩（每 500ms 一次）。 */
-    private fun startVideoCoverPolling() {
-        videoCoverPlayingCount = 0
-        videoCoverLastTime = 0.0
-        mainHandler.removeCallbacks(videoCoverPollRunnable)
-        mainHandler.post(videoCoverPollRunnable)
-    }
-
-    /** 视频连续播放检测计数（每次启动轮询重置）。 */
-    private var videoCoverPlayingCount = 0
-
-    /** 上一次轮询到的 <video> currentTime，用于判断时间轴是否在增长（真正在播放），避免静止误判。 */
-    private var videoCoverLastTime = 0.0
-
-    private val videoCoverPollRunnable: Runnable = object : Runnable {
-        override fun run() {
-            // 遮罩已移除则停止轮询
-            if (binding.videoCover.visibility == View.GONE) return
-            // 返回 <video> 的 currentTime：-1=无 video；0=有 video 未播；>0=时间轴（判断是否增长）
-            webEngine?.evaluateJavascriptWithResult(
-                "(function(){try{var v=document.querySelector('video');" +
-                    "if(!v){return '-1';}" +
-                    "return (v.currentTime||0)+'';" +
-                    "}catch(e){return '-1';}})();"
-            ) { result ->
-                val timeStr = result?.trim()?.removeSurrounding("\"")
-                val time = timeStr?.toDoubleOrNull() ?: -1.0
-                when {
-                    // 页面尚未创建 <video>，仍处于网页加载阶段
-                    time < 0 -> {
-                        videoCoverPlayingCount = 0
-                        videoCoverLastTime = 0.0
-                        updateVideoCoverText("正在加载网页…")
-                    }
-                    // 已创建 <video> 但尚未真正播放（currentTime 未前进）
-                    time == 0.0 || time <= videoCoverLastTime -> {
-                        videoCoverPlayingCount = 0
-                        videoCoverLastTime = time
-                        updateVideoCoverText("正在加载视频…")
-                    }
-                    // 时间轴在增长，确认真正在播放；连续多次才移除遮罩，避免骨架/静止 video 误判
-                    else -> {
-                        videoCoverLastTime = time
-                        if (++videoCoverPlayingCount >= 2) {
-                            AppLog.i(TAG, "视频时间轴持续增长，移除遮罩")
-                            hideVideoCover()
-                            return@evaluateJavascriptWithResult
-                        }
-                    }
-                }
-                if (binding.videoCover.visibility != View.GONE) {
-                    mainHandler.postDelayed(videoCoverPollRunnable, 500)
-                }
-            }
-        }
-    }
-
-    // ==================== 频道列表浮层（确认键弹出）====================
-
-    /** 频道列表适配器（RecyclerView，对标截图样式）。 */
     private val channelAdapter = com.btelly.ui.adapter.ChannelAdapter { vod ->
         if (vod.url.isNotEmpty()) {
             currentVod = vod
@@ -545,29 +548,24 @@ $scriptTags
             hideChannelMenu()
         }
     }
-    /** 分组列表适配器（左排）。点击/确认展开右排，焦点留在左排。 */
+
     private val groupAdapter = com.btelly.ui.adapter.GroupAdapter { index, live ->
         currentProvinceIndex = index
-        // 展开右排频道列表（不切焦点，焦点留在左排当前分组）
         channelAdapter.currentPlayingUrl = currentVod?.url
         channelAdapter.submitList(live.vods)
     }
 
-    /** 初始化频道列表控件（双排：groupList + channelList）。 */
     private fun setupChannelMenu() {
-        binding.groupList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        binding.groupList.layoutManager = LinearLayoutManager(this)
         binding.groupList.adapter = groupAdapter
-        binding.channelList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        binding.channelList.layoutManager = LinearLayoutManager(this)
         binding.channelList.adapter = channelAdapter
-        // 互相关联：OnKeyListener 里跨列表切焦点用
         groupAdapter.channelRecyclerView = binding.channelList
         channelAdapter.groupRecyclerView = binding.groupList
         channelAdapter.groupAdapter = groupAdapter
-        // 空白区点击关闭
         binding.menuBlankArea.setOnClickListener { hideChannelMenu() }
     }
 
-    /** 显示频道列表浮层（双排）。 */
     private fun showChannelMenu() {
         if (provinces.isEmpty()) {
             Toast.makeText(this, "频道数据加载中...", Toast.LENGTH_SHORT).show()
@@ -575,78 +573,58 @@ $scriptTags
         }
         isChannelMenuShowing = true
         binding.menuContainer.visibility = View.VISIBLE
-        // 定位到当前频道所在分组
-        currentVod?.let { currentProvinceIndex = it.tagIndex }
-        // 初始化左排分组列表（滚动定位当前分组，不抢焦点）
+        currentVod?.let { currentProvinceIndex = it.tagIndex.coerceIn(0, provinces.lastIndex) }
         groupAdapter.currentSelected = currentProvinceIndex
-        groupAdapter.submitList(provinces) {
+        groupAdapter.submitList(provinces.toList()) {
             binding.groupList.scrollToPosition(currentProvinceIndex)
         }
-        // 右排显示当前分组频道，焦点给当前播放频道（用户直接选频道）
         if (currentProvinceIndex < provinces.size) {
             val live = provinces[currentProvinceIndex]
             channelAdapter.currentPlayingUrl = currentVod?.url
             channelAdapter.submitList(live.vods) {
                 binding.channelList.post {
                     val idx = if (currentVod != null && currentVod!!.tagIndex == currentProvinceIndex) {
-                        currentVod!!.detailIndex.coerceAtLeast(0).coerceAtMost(live.vods.lastIndex)
+                        currentVod!!.detailIndex.coerceIn(0, live.vods.lastIndex.coerceAtLeast(0))
                     } else 0
                     binding.channelList.scrollToPosition(idx)
-                    // 焦点给右排当前播放频道
                     binding.channelList.layoutManager?.findViewByPosition(idx)?.requestFocus()
                 }
             }
         }
     }
 
-    /** 隐藏频道列表浮层。 */
     private fun hideChannelMenu() {
         isChannelMenuShowing = false
         binding.menuContainer.visibility = View.GONE
     }
 
-    // ==================== 画质选择浮层（菜单键弹出）====================
+    // ==================== 画质 / 线路选择浮层（菜单键弹出） ====================
 
     private fun setupQualityMenu() {
         binding.qualityList.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.qualityContainer.setOnClickListener { hideQualityMenu() }
     }
 
-    /**
-     * 显示画质选择浮层。
-     *
-     * 按当前频道 url 路由到对应的 [LiveQualityProvider]（方案 C：逐播放源维护画质）：
-     * - CCTV（tv.cctv.com/live/）→ [CctvQualityProvider]（写死 4 档，createLivePlayer br 重建）
-     * - 其它源 → 沿用 Marmot 方式（页面上报的 videoQualityData + hzChoose 脚本）
-     *
-     * 菜单 UI（横向列表 + 当前项高亮 + 焦点定位）对所有源统一，只有「可用画质/当前项/切换动作」三件事按源不同。
-     */
     private fun showQualityMenu() {
         val provider = resolveQualityProvider()
         val items = provider.availableQualities()
-        AppLog.i(TAG, "showQualityMenu: provider=${provider.javaClass.simpleName} 画质 ${items.size} 项")
         if (items.isEmpty()) {
-            Toast.makeText(this, "当前频道暂无画质选项", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "当前频道暂无可选画质或备用线路", Toast.LENGTH_SHORT).show()
             return
         }
         val currentIdx = provider.currentQualityIndex(items)
         isQualityMenuShowing = true
         binding.qualityContainer.visibility = View.VISIBLE
         binding.qualityList.adapter = QualityAdapter(items) { item ->
-            val switched = provider.switchTo(item) { AppLog.i(TAG, "画质切换：${item.name}") }
-            if (!switched) {
-                AppLog.w(TAG, "画质切换：${item.name} 无效或与当前相同")
-            }
+            provider.switchTo(item) { AppLog.i(TAG, "切换画质/线路：${item.name}") }
             hideQualityMenu()
         }
-        // 焦点稳定定位到当前画质项：setAdapter 后 itemView 尚未布局，单次 post 可能落空，
-        // 用 OnGlobalLayoutListener 等布局真正完成后再 scrollToPosition + requestFocus。
         binding.qualityList.requestFocus()
         binding.qualityList.viewTreeObserver.addOnGlobalLayoutListener(
             object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
                 override fun onGlobalLayout() {
                     binding.qualityList.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                    if (!isQualityMenuShowing) return // 菜单已关闭，不抢焦点
+                    if (!isQualityMenuShowing) return
                     binding.qualityList.scrollToPosition(currentIdx)
                     binding.qualityList.post {
                         binding.qualityList.layoutManager?.findViewByPosition(currentIdx)?.requestFocus()
@@ -657,18 +635,39 @@ $scriptTags
         )
     }
 
-    /**
-     * 按当前频道 url 解析画质 Provider。
-     * 新增播放源时在此加一个分支（url 域名匹配 → 对应 Provider）。
-     */
     private fun resolveQualityProvider(): LiveQualityProvider {
-        val url = currentVod?.url
-        if (url != null && extractCctvChannelId(url) != null) {
+        val vod = currentVod
+        if (vod != null && !vod.isDirectStream && extractCctvChannelId(vod.url) != null) {
             return cctvQualityProvider
         }
-        // 兜底：Marmot 方式（页面上报的 videoQualityData + action 脚本）
-        return MarmotQualityProvider({ videoQualityData }) { action ->
-            webEngine?.evaluateJavascript(action)
+        // 直连 M3U 公开源：按线路 1..N 切换
+        val urls = vod?.backupUrls ?: emptyList()
+        return object : LiveQualityProvider {
+            override fun availableQualities(): List<HzItem> {
+                if (urls.size <= 1) return emptyList()
+                return urls.mapIndexed { idx, _ ->
+                    HzItem(
+                        name = "线路 ${idx + 1}",
+                        action = idx.toString(),
+                        isCurrent = (idx == currentDirectLineIndex),
+                        level = idx
+                    )
+                }
+            }
+
+            override fun currentQualityIndex(items: List<HzItem>): Int =
+                currentDirectLineIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+
+            override fun switchTo(item: HzItem, onSwitched: () -> Unit): Boolean {
+                val targetIdx = item.level ?: return false
+                if (targetIdx == currentDirectLineIndex || targetIdx !in urls.indices) return false
+                currentDirectLineIndex = targetIdx
+                val targetUrl = urls[targetIdx]
+                showLiveName("${vod?.name.orEmpty()} · 线路 ${targetIdx + 1}/${urls.size}")
+                playNativeStream(targetUrl, referer = null, origin = null)
+                onSwitched()
+                return true
+            }
         }
     }
 
@@ -677,29 +676,6 @@ $scriptTags
         binding.qualityContainer.visibility = View.GONE
     }
 
-    /**
-     * 自动切换到最高画质（第一项），每个频道只执行一次（对标"默认最好画质"）。
-     * 页面上报 videoQuality 后调用，执行第一项（通常"超清"/"1080P"）的 action。
-     */
-    private fun applyBestQualityOnce(rawData: String) {
-        val url = currentVod?.url ?: return
-        // 同一频道已应用过，跳过（切台后 URL 变化才会重新应用）
-        if (url == lastQualityAppliedUrl) return
-        // 只对非 CCTV 源（Marmot 方式）自动应用最高画质；CCTV 源 createLivePlayer 已按 br 初始化
-        if (extractCctvChannelId(url) != null) return
-        val provider = resolveQualityProvider()
-        val items = provider.availableQualities()
-        if (items.isEmpty()) return
-        // 第一项通常是最高画质
-        val best = items[0]
-        provider.switchTo(best) {
-            AppLog.i(TAG, "自动切换最高画质: ${best.name}")
-            Log.i(TAG, "自动切换最高画质: ${best.name}")
-            lastQualityAppliedUrl = url
-        }
-    }
-
-    /** 点击空白处关闭浮层。 */
     private fun setupMenuDismiss() {
         binding.marmotRoot.setOnClickListener {
             if (isChannelMenuShowing) hideChannelMenu()
@@ -709,25 +685,19 @@ $scriptTags
 
     // ==================== 按键交互 ====================
 
-    /**
-     * 四向切台（基于过滤后的 provinces 做 D-pad 上下左右环形切台，延迟 1s 加载防抖）。
-     */
     private fun goNext(direction: String): Boolean {
         if (provinces.isEmpty()) return false
         val vod = currentVod ?: provinces.first().vods.firstOrNull()?.also { currentVod = it } ?: return false
-        // 基于过滤后的 provinces 做 D-pad 四向环形切台（不再用 MarmotLiveData 的全量导航 map）
         val tagIdx = vod.tagIndex.coerceIn(0, provinces.lastIndex)
         val detailIdx = vod.detailIndex.coerceIn(0, provinces[tagIdx].vods.lastIndex)
         val next: Vod = when (direction) {
             "up" -> {
                 val group = provinces[tagIdx].vods
-                val ni = if (detailIdx == 0) group.lastIndex else detailIdx - 1
-                group[ni]
+                group[if (detailIdx == 0) group.lastIndex else detailIdx - 1]
             }
             "down" -> {
                 val group = provinces[tagIdx].vods
-                val ni = if (detailIdx == group.lastIndex) 0 else detailIdx + 1
-                group[ni]
+                group[if (detailIdx == group.lastIndex) 0 else detailIdx + 1]
             }
             "left" -> {
                 val ng = if (tagIdx == 0) provinces.lastIndex else tagIdx - 1
@@ -741,21 +711,12 @@ $scriptTags
         }
         currentVod = next
         showLiveName(next.name)
-        // 延迟 1s 加载（参考 handler.sendMessageDelayed），避免快速连按多次加载
         mainHandler.removeCallbacks(switchChannelRunnable)
-        mainHandler.postDelayed(switchChannelRunnable, 1000)
+        mainHandler.postDelayed(switchChannelRunnable, 600)
         return true
     }
 
-    /** 转发遥控按键到页面脚本（参考反编译版 `_messageCtrl.ctrl(action)`）。 */
-    private fun forwardKeyToPage(action: String) {
-        val js = "(function(){try{if(window._messageCtrl&&typeof window._messageCtrl.ctrl==='function'){window._messageCtrl.ctrl('$action');}}catch(e){}})();"
-        webEngine?.evaluateJavascript(js)
-    }
-
-    /** 触屏点击：呼出频道列表（对标参考 `LiveActivity.dispatchTouchEvent`），阻止 WebView video 默认暂停。 */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // 浮层显示时，触摸交给浮层处理
         if (!isChannelMenuShowing && !isQualityMenuShowing && ev.action == MotionEvent.ACTION_DOWN) {
             showChannelMenu()
             return true
@@ -767,7 +728,6 @@ $scriptTags
         if (event.action == KeyEvent.ACTION_UP) return super.dispatchKeyEvent(event)
         val keyCode = event.keyCode
 
-        // —— 频道列表浮层（双排：FocusLockRecyclerView 在 focusSearch 层防溢出）——
         if (isChannelMenuShowing) {
             when (keyCode) {
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU -> { hideChannelMenu(); return true }
@@ -776,21 +736,13 @@ $scriptTags
         }
         if (isQualityMenuShowing) {
             when (keyCode) {
-                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU -> {
-                    AppLog.i(TAG, "画质菜单关闭: keyCode=$keyCode")
-                    hideQualityMenu(); return true
-                }
-                // 确认键：若焦点在画质项上则触发其点击（执行切换）再关闭；
-                // 否则仅关闭。不能把确认键一并拦截——否则 TV 上选画质永远不触发切换。
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU -> { hideQualityMenu(); return true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     val focused = currentFocus
                     val inList = focused != null &&
                         generateSequence(focused.parent) { it.parent }.contains(binding.qualityList)
                     if (inList) {
-                        AppLog.i(TAG, "画质确认：点击项 ${(focused as? android.widget.TextView)?.text}")
                         focused?.performClick()
-                    } else {
-                        AppLog.w(TAG, "画质确认：未命中画质项，焦点=$focused，仅关闭")
                     }
                     hideQualityMenu()
                     return true
@@ -799,17 +751,13 @@ $scriptTags
             return super.dispatchKeyEvent(event)
         }
 
-        // —— 无浮层时 ——
         when (keyCode) {
-            // 确认键 → 频道列表
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannelMenu(); return true }
-            // 菜单键 → 画质选择
             KeyEvent.KEYCODE_MENU -> { showQualityMenu(); return true }
-            // 上下左右 → 切台 + 转发页面脚本
-            KeyEvent.KEYCODE_DPAD_UP -> { forwardKeyToPage("up"); return goNext("up") }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { forwardKeyToPage("down"); return goNext("down") }
-            KeyEvent.KEYCODE_DPAD_LEFT -> { forwardKeyToPage("left"); return goNext("left") }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { forwardKeyToPage("right"); return goNext("right") }
+            KeyEvent.KEYCODE_DPAD_UP -> return goNext("up")
+            KeyEvent.KEYCODE_DPAD_DOWN -> return goNext("down")
+            KeyEvent.KEYCODE_DPAD_LEFT -> return goNext("left")
+            KeyEvent.KEYCODE_DPAD_RIGHT -> return goNext("right")
             KeyEvent.KEYCODE_BACK -> {
                 if (System.currentTimeMillis() - exitTime <= exitInterval) {
                     finish()
@@ -825,24 +773,26 @@ $scriptTags
 
     override fun onPause() {
         super.onPause()
-        webEngine?.onPause()
+        exoPlayer?.pause()
     }
 
     override fun onResume() {
         super.onResume()
-        webEngine?.onResume()
+        exoPlayer?.play()
     }
 
     override fun onDestroy() {
+        activityScope.cancel()
         mainHandler.removeCallbacks(switchChannelRunnable)
+        mainHandler.removeCallbacks(sniffTimeoutRunnable)
+        mainHandler.removeCallbacks(bufferTimeoutRunnable)
         mainHandler.removeCallbacks(teenModeTicker)
-        webEngine?.let { engine ->
-            engine.removeJavascriptInterface(jsBridge.bridgeName)
-            engine.loadUrl("about:blank")
-            engine.stopLoading()
-            engine.destroy()
-        }
-        webEngine = null
+        stopSnifferWebView()
+        snifferWebView?.destroy()
+        snifferWebView = null
+        binding.nativePlayerView.player = null
+        exoPlayer?.release()
+        exoPlayer = null
         super.onDestroy()
     }
 }
