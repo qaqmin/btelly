@@ -108,6 +108,12 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.8 — Native ExoPlayer CCTV & Free Public IPTV Release
+
+> ### 🔄 Version Bump for In-App OTA Detection
+> - Bumps release version to `v4.0.8` (`versionCode = 109`) so users on `v4.0.7` and earlier can detect and install the update directly via the in-app updater.
+> - Includes the full native **Media3 ExoPlayer** hardware-decoded CCTV playback engine (bypassing X5 WebView hangs) and built-in public free IPTV M3U sources (`Guovin/iptv-api`, `IPTV-CN`, `iptv-org`) with multi-line auto-failover.
+
 ## 🆕 v4.0.7 — Native ExoPlayer CCTV Playback & Public Free IPTV Sources
 
 > ### 📺 Hardware-Decoded Live TV · Zero X5 WebView Hangs + Public M3U Channels
@@ -241,6 +247,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.8 | 2026-12-04 | 🔄 **Native CCTV & Public IPTV Release** — version bump for in-app update detection · Media3 hardware CCTV & public M3U auto-failover |
 | v4.0.7 | 2026-12-04 | 📺 **Native ExoPlayer CCTV & Free Public IPTV** — eliminates X5 infinite loading · hardware HLS playback · public M3U channels with auto-failover |
 | v4.0.6 | 2026-12-04 | 🖼️ **Refreshed Icon & 6-Icon Switcher** — Neon Ribbon B adaptive icon + 16:9 TV banner · 6 switchable icons in Settings · instant in-app logo sync |
 | v4.0.5 | 2026-12-04 | 📡 **Real-Time Live Follow & Clean Categories** — parallel follow refresh · strict live/offline split · strips shopping/interactive live tabs |

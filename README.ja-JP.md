@@ -105,6 +105,10 @@ MVVM + Koin アーキテクチャ、青碧を基調としたダークな独自�
 本機について & 更新を確認
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.8 — CCTV ネイティブ再生 & 公開 IPTV 正式版（アップデート検出対応）
+
+> - アプリ内オンライン更新検出のためバージョンを `v4.0.8`（`versionCode = 109`）へ更新し、Media3 ExoPlayer による CCTV ネイティブハードウェア再生および公開無料 M3U マルチ回線自動フェイルオーバーを収録しています。
+
 ## 🆕 v4.0.7 — CCTV ネイティブハードウェア再生 & 無料公開 IPTV ソース統合
 
 > - X5 WebView のフリーズによる無限読み込みを根治：1×1 ヘッドレス System WebView で公式 `.m3u8` を取得後、即座にネイティブ **Media3 ExoPlayer** ハードウェアデコードへ引き渡します。

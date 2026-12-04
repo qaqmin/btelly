@@ -105,6 +105,10 @@ MVVM + Koin 아키텍처와 청록빛 계열의 다크 자체 디자인 언어�
 기기 정보 & 업데이트 확인
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.8 — CCTV 네이티브 재생 & 공개 IPTV 정식 릴리스 (업데이트 감지 대응)
+
+> - 앱 내 온라인 업데이트 감지를 위해 버전을 `v4.0.8`(`versionCode = 109`)으로 상향하고, Media3 ExoPlayer 기반 CCTV 네이티브 하드웨어 재생 및 공개 무료 M3U 다중 회선 자동 페일오버 기능을 포함했습니다.
+
 ## 🆕 v4.0.7 — CCTV 네이티브 하드웨어 재생 및 무료 공개 IPTV 소스 통합
 
 > - X5 WebView 프리징으로 인한 무한 로딩 근본 해결: 1×1 헤드리스 System WebView로 공식 `.m3u8` 주소를 즉시 포착해 네이티브 **Media3 ExoPlayer** 하드웨어 디코딩으로 재생합니다.
