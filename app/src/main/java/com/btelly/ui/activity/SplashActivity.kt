@@ -13,7 +13,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import com.btelly.R
+import android.graphics.Outline
+import android.view.View
+import android.view.ViewOutlineProvider
 import com.btelly.core.common.log.AppLog
+import com.btelly.core.ui.theme.AppIconManager
 
 class SplashActivity : Activity() {
 
@@ -52,8 +56,15 @@ class SplashActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             addView(ImageView(this@SplashActivity).apply {
-                setImageResource(R.drawable.ic_brand_splash)
-                scaleType = ImageView.ScaleType.CENTER
+                setImageResource(AppIconManager.currentPreviewRes(this@SplashActivity))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        val radius = (resources.displayMetrics.density * 20f)
+                        outline.setRoundRect(0, 0, view.width, view.height, radius)
+                    }
+                }
                 layoutParams = FrameLayout.LayoutParams(
                     resources.getDimensionPixelSize(R.dimen.splash_brand_size),
                     resources.getDimensionPixelSize(R.dimen.splash_brand_size),

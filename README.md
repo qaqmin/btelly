@@ -38,7 +38,7 @@
 - **⚡ Hardware-Tiered Playback & OpenGL ES 2.0 Atlas Danmaku**: Automatically adapts between single-draw-call OpenGL texture-atlas danmaku on wide-bus devices and optimized 2-layer Canvas + VPU overload protection on entry-level boards.
 - **📡 Real-Time Live Following & Clean Categories**: Parallel real-time follow status refresh (`liveStatus == 1`), dual-entry live quality switcher (`MENU` key & bottom bar), and clean live category filtering that strips shopping/interactive clutter.
 
-> **🔑 Signing Key Notice (`v3.3.0+`)**: Official releases from `v3.3.0` onward use the dedicated release signing key (`btelly_qaqmin`). Users upgrading from `v3.2.0` or earlier need a one-time clean uninstall/reinstall; all subsequent updates (including `v4.0.5`) install directly in place.
+> **🔑 Signing Key Notice (`v3.3.0+`)**: Official releases from `v3.3.0` onward use the dedicated release signing key (`btelly_qaqmin`). Users upgrading from `v3.2.0` or earlier need a one-time clean uninstall/reinstall; all subsequent updates (including `v4.0.6`) install directly in place.
 >
 > **⚠️ Disclaimer**: This project is an unofficial open-source client for educational and personal use only and is not affiliated with Bilibili.
 

@@ -6,6 +6,7 @@ import com.btelly.core.ui.motion.dismissWithMinAnim
 import com.btelly.core.ui.motion.playMinContentEnter
 import com.btelly.core.ui.motion.UiMinStyle
 import com.btelly.core.common.format.NumberUtils
+import com.btelly.core.ui.theme.AppIconManager
 import com.btelly.core.ui.theme.resolveThemeColor
 import android.app.Activity
 import android.content.Intent
@@ -91,10 +92,11 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
 
         // 界面分类（P1-4 从通用设置拆出）：主题 / UI文字 / 卡片大小 / 显示模式 / Min化
         private const val UI_POSITION_THEME = 0
-        private const val UI_POSITION_TEXT_SCALE = 1
-        private const val UI_POSITION_CARD_SIZE = 2
-        private const val UI_POSITION_DISPLAY_MODE = 3
-        private const val UI_POSITION_MIN_STYLE = 4
+        private const val UI_POSITION_APP_ICON = 1
+        private const val UI_POSITION_TEXT_SCALE = 2
+        private const val UI_POSITION_CARD_SIZE = 3
+        private const val UI_POSITION_DISPLAY_MODE = 4
+        private const val UI_POSITION_MIN_STYLE = 5
 
         // 播放分类尾部（P1-4 电视直播合入）：CCTV 开关 + X5 内核替换
         private const val PLAYER_POSITION_HARDWARE_COMPAT = 16
@@ -246,6 +248,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         // 界面分类（P1-4 从通用设置拆出）：主题 / UI文字大小 / 视频卡片大小 / 显示模式 / Min化
         uiSettings = mutableListOf(
             SettingModel(getString(R.string.theme), "黑色", SettingType.CHOICE),
+            SettingModel(getString(R.string.app_icon), AppIconManager.currentStyle(requireContext()).displayName, SettingType.CHOICE),
             SettingModel(getString(R.string.ui_text_size), "标准", SettingType.CHOICE),
             SettingModel(getString(R.string.ui_card_size), "标准", SettingType.CHOICE),
             SettingModel(getString(R.string.display_mode), "电视", SettingType.CHOICE),
@@ -364,6 +367,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
             item.title.contains("硬件兼容") -> "自动识别芯片平台与解码策略；弱板电视推荐保持「自动」以防止硬解丢帧。"
             item.title.contains("OpenGL") -> "高带宽设备启用 OpenGL 纹理图集单次绘制零 CPU 负担；弱板设备自动走优化版双层 Canvas 保护视频解码带宽。"
             item.title.contains("皮肤") || item.title.contains("主题") -> "支持 7 套影院深浅色主题，切换后全站玻璃浮层、聚焦发光环与氛围光自动同步。"
+            item.title.contains("应用图标") -> "内置 6 款黑曜石影院自适应图标与 16:9 电视横幅，完美适配方形与圆形桌面，应用内徽标即时生效。"
             item.title.contains("显示模式") -> "电视模式隐藏手机风格返回键并优化遥控焦点；车机模式自动放大触控热区并保留触控返回。"
             item.title.contains("画质") || item.title.contains("编码") -> "设置默认视频分辨率与编码优先级（HEVC / AV1 / AVC），兼顾清晰度与硬件流畅度。"
             item.title.contains("弹幕") -> "实时调节弹幕密度、字号、速度、透明度与渲染引擎，不影响正在播放的视频流。"
@@ -472,11 +476,138 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
                 KEY_THEME,
                 resources.getStringArray(R.array.themes).drop(1).toTypedArray()
             )
+            UI_POSITION_APP_ICON -> showAppIconPickerDialog()
             UI_POSITION_TEXT_SCALE -> showUiTextScaleDialog()
             UI_POSITION_CARD_SIZE -> showCardSizeChoiceDialog()
             UI_POSITION_DISPLAY_MODE -> showDisplayModeDialog()
             UI_POSITION_MIN_STYLE -> showMinStyleDialog()
         }
+    }
+
+    /** v4.0.6 内置 6 款自适应应用图标与 16:9 电视横幅可视化选择弹窗（2×3 网格，全遥控器方向键导航）。 */
+    private fun showAppIconPickerDialog() {
+        val ctx = requireContext()
+        val current = AppIconManager.currentStyle(ctx)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val textPrimary = ctx.resolveThemeColor(R.attr.tvTextPrimary)
+        val textSecondary = ctx.resolveThemeColor(R.attr.tvTextSecondary)
+        val accentColor = ctx.resolveThemeColor(R.attr.tvAccent)
+
+        val dialog = AppCompatDialog(ctx, R.style.DialogTheme)
+        val root = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setBackgroundResource(R.drawable.dialog_background)
+        }
+
+        val titleView = android.widget.TextView(ctx).apply {
+            text = "选择应用图标"
+            setTextColor(textPrimary)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val subtitleView = android.widget.TextView(ctx).apply {
+            text = "适配方形/圆形桌面与 16:9 电视横幅 · 应用内徽标即时生效，桌面图标稍后刷新"
+            setTextColor(textSecondary)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(4), 0, dp(16))
+        }
+        root.addView(titleView)
+        root.addView(subtitleView)
+
+        val styles = AppIconManager.AppIconStyle.entries
+        val cols = 3
+        var initialFocusView: View? = null
+
+        for (rowIdx in 0 until ((styles.size + cols - 1) / cols)) {
+            val row = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (rowIdx > 0) topMargin = dp(12)
+                }
+            }
+            for (colIdx in 0 until cols) {
+                val idx = rowIdx * cols + colIdx
+                if (idx >= styles.size) break
+                val style = styles[idx]
+                val isSelected = (style == current)
+
+                val card = android.widget.LinearLayout(ctx).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    isFocusable = true
+                    isClickable = true
+                    setPadding(dp(14), dp(14), dp(14), dp(12))
+                    setBackgroundResource(R.drawable.cell_setting_background)
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        0,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    ).apply {
+                        if (colIdx > 0) marginStart = dp(12)
+                    }
+                }
+
+                val iconView = android.widget.ImageView(ctx).apply {
+                    setImageResource(style.previewDrawableRes)
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    clipToOutline = true
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(v: View, outline: android.graphics.Outline) {
+                            outline.setRoundRect(0, 0, v.width, v.height, dp(14).toFloat())
+                        }
+                    }
+                    layoutParams = android.widget.LinearLayout.LayoutParams(dp(64), dp(64))
+                }
+                val nameView = android.widget.TextView(ctx).apply {
+                    text = if (isSelected) "✓ ${style.displayName}" else style.displayName
+                    setTextColor(if (isSelected) accentColor else textPrimary)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(0, dp(10), 0, dp(2))
+                }
+                val descView = android.widget.TextView(ctx).apply {
+                    text = style.subtitle
+                    setTextColor(textSecondary)
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    gravity = android.view.Gravity.CENTER
+                    maxLines = 1
+                }
+
+                card.addView(iconView)
+                card.addView(nameView)
+                card.addView(descView)
+                card.setOnClickListener {
+                    if (style != AppIconManager.currentStyle(ctx)) {
+                        val ok = AppIconManager.apply(ctx, style)
+                        if (ok) {
+                            updateSetting(uiSettings, UI_POSITION_APP_ICON, style.displayName)
+                            Toast.makeText(ctx, "已切换为「${style.displayName}」，桌面图标稍后刷新", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(ctx, "切换图标失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    dialog.dismiss()
+                }
+                if (isSelected) initialFocusView = card
+                row.addView(card)
+            }
+            root.addView(row)
+        }
+
+        dialog.setContentView(root)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(dp(640), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+        initialFocusView?.post { initialFocusView?.requestFocus() }
     }
 
     /** Min化 动画总开关：默认开；关闭后全站动效零动画直出。 */
@@ -1257,6 +1388,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         // 界面分类（P1-4）：主题 / 文字 / 卡片 / 显示模式
         uiSettings[UI_POSITION_THEME].info =
             appSettings.getCachedInt("theme", 1).toThemeName()
+        uiSettings[UI_POSITION_APP_ICON].info =
+            AppIconManager.currentStyle(requireContext()).displayName
         uiSettings[UI_POSITION_TEXT_SCALE].info = UiTextScale.nameOf(
             appSettings.getCachedString(UiTextScale.KEY_UI_TEXT_SCALE)?.toIntOrNull()
                 ?: UiTextScale.DEFAULT_PERCENT

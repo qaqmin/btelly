@@ -2,7 +2,10 @@
 package com.btelly.core.ui.navigation
 
 import android.content.Context
+import android.graphics.Outline
 import android.graphics.PorterDuff
+import android.view.ViewOutlineProvider
+import com.btelly.core.ui.theme.AppIconManager
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.KeyEvent
@@ -55,6 +58,10 @@ class TabBarView @JvmOverloads constructor(
 
     private val imageAvatar: AvatarBadgeView
     private val navAvatar: View
+    private val brandLogo: ImageView?
+    private val iconChangeListener: (AppIconManager.AppIconStyle) -> Unit = { style ->
+        brandLogo?.setImageResource(style.previewDrawableRes)
+    }
 
     /** tab 顺序契约（MainActivity 的 tab 索引）：首页/分区/动态/直播/CCTV/我的/搜索。 */
     private val tabButtons: List<NavItem>
@@ -81,6 +88,16 @@ class TabBarView @JvmOverloads constructor(
         navSetting = navItem(view, R.id.nav_setting, R.id.button_setting, R.id.label_setting, 0)
         navAvatar = view.findViewById(R.id.nav_avatar)
         imageAvatar = view.findViewById(R.id.image_avatar)
+        brandLogo = view.findViewById<ImageView>(R.id.brand_logo)?.apply {
+            setImageResource(AppIconManager.currentPreviewRes(context))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, v.width, v.height, resources.displayMetrics.density * 6f)
+                }
+            }
+        }
 
         tabButtons = listOf(navHome, navCategory, navDynamic, navLive, navCctvLive, navMe, navSearch)
 
@@ -107,6 +124,17 @@ class TabBarView @JvmOverloads constructor(
         navAvatar.attachFocusSpring()
 
         setupClickListeners()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        brandLogo?.setImageResource(AppIconManager.currentPreviewRes(context))
+        AppIconManager.addListener(iconChangeListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        AppIconManager.removeListener(iconChangeListener)
+        super.onDetachedFromWindow()
     }
 
     private fun navItem(
