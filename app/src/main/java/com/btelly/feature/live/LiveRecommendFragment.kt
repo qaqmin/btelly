@@ -384,14 +384,18 @@ class LiveRecommendFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveT
         val sections = mutableListOf<LiveRecommendSection>()
         val moduleSections = data.roomList.orEmpty()
             .mapNotNull { wrapper ->
-                val rooms = ContentFilter.filterLiveRooms(requireContext(), wrapper.list.orEmpty())
-                if (rooms.isEmpty()) {
+                val title = wrapper.moduleInfo?.title.orEmpty()
+                val isFollow = title.contains(FOLLOW_SECTION_TITLE)
+                val rawRooms = wrapper.list.orEmpty()
+                // 「我的关注」为用户主动关注的主播，不经过青少年/泛关键词过滤，与「我的关注」详情页保持一致
+                val rooms = if (isFollow) rawRooms else ContentFilter.filterLiveRooms(requireContext(), rawRooms)
+                if (rooms.isEmpty() && !isFollow) {
                     null
                 } else {
                     LiveRecommendSection(
-                        title = wrapper.moduleInfo?.title.orEmpty(),
+                        title = title,
                         rooms = rooms,
-                        link = wrapper.moduleInfo?.link.orEmpty()
+                        link = wrapper.moduleInfo?.link.orEmpty().ifBlank { if (isFollow) "follow" else "" }
                     )
                 }
             }

@@ -161,10 +161,10 @@
     <color name="white">#ffffff</color>
 
     <!-- ===== UI 2.0 设计令牌（青碧深色族，见 docs/ui-redesign-plan.md） ===== -->
-    <color name="tv_surface">#0C0F16</color>
-    <color name="tv_surface_raised">#141A29</color>
-    <color name="tv_surface_overlay">#1C2438</color>
-    <color name="tv_divider">#26304A</color>
+    <color name="tv_surface">#05070B</color>
+    <color name="tv_surface_raised">#0F141F</color>
+    <color name="tv_surface_overlay">#182032</color>
+    <color name="tv_divider">#28344F</color>
     <color name="tv_accent">#00C2A8</color>
     <color name="tv_accent_dim">#123B34</color>
     <color name="tv_accent_on">#00312A</color>
@@ -173,34 +173,34 @@
     <color name="tv_text_tertiary">#67718A</color>
     <color name="tv_scrim">#99000000</color>
     <!-- 皮肤：湖蓝 -->
-    <color name="tv_surface_blue">#0A0F1D</color>
-    <color name="tv_surface_raised_blue">#121A30</color>
-    <color name="tv_surface_overlay_blue">#1A2440</color>
-    <color name="tv_divider_blue">#26325A</color>
+    <color name="tv_surface_blue">#050812</color>
+    <color name="tv_surface_raised_blue">#0E1528</color>
+    <color name="tv_surface_overlay_blue">#17223D</color>
+    <color name="tv_divider_blue">#263661</color>
     <color name="tv_accent_blue">#4E9BFF</color>
     <color name="tv_accent_dim_blue">#16304F</color>
     <color name="tv_accent_on_blue">#06182E</color>
     <!-- 皮肤：紫罗兰 -->
-    <color name="tv_surface_purple">#100D1C</color>
-    <color name="tv_surface_raised_purple">#1A1430</color>
-    <color name="tv_surface_overlay_purple">#241D3D</color>
-    <color name="tv_divider_purple">#322A52</color>
+    <color name="tv_surface_purple">#090612</color>
+    <color name="tv_surface_raised_purple">#140F26</color>
+    <color name="tv_surface_overlay_purple">#1F1838</color>
+    <color name="tv_divider_purple">#342958</color>
     <color name="tv_accent_purple">#A77BF0</color>
     <color name="tv_accent_dim_purple">#2E2150</color>
     <color name="tv_accent_on_purple">#150A2B</color>
     <!-- 皮肤：绯红 -->
-    <color name="tv_surface_red">#160D10</color>
-    <color name="tv_surface_raised_red">#241419</color>
-    <color name="tv_surface_overlay_red">#331C22</color>
-    <color name="tv_divider_red">#4A2730</color>
+    <color name="tv_surface_red">#0D0608</color>
+    <color name="tv_surface_raised_red">#1C0E13</color>
+    <color name="tv_surface_overlay_red">#2B151D</color>
+    <color name="tv_divider_red">#4C2432</color>
     <color name="tv_accent_red">#F2555A</color>
     <color name="tv_accent_dim_red">#4A1B21</color>
     <color name="tv_accent_on_red">#2E0A0E</color>
     <!-- 皮肤：经典（B站粉，怀旧） -->
-    <color name="tv_surface_classic">#0E0C10</color>
-    <color name="tv_surface_raised_classic">#1A1620</color>
-    <color name="tv_surface_overlay_classic">#251F2C</color>
-    <color name="tv_divider_classic">#3A2F3F</color>
+    <color name="tv_surface_classic">#08060A</color>
+    <color name="tv_surface_raised_classic">#15111B</color>
+    <color name="tv_surface_overlay_classic">#211B2B</color>
+    <color name="tv_divider_classic">#3D2F48</color>
     <color name="tv_accent_classic">#FB7299</color>
     <color name="tv_accent_dim_classic">#45243A</color>
     <color name="tv_accent_on_classic">#2E0F1D</color>

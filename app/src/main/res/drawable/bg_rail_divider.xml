@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI 2.0 导航轨与主内容区 1px 柔和渐隐分割线。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="@android:color/transparent"
+        android:centerColor="?attr/tvDivider"
+        android:endColor="@android:color/transparent"
+        android:type="linear" />
+</shape>

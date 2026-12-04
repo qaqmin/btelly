@@ -1,6 +1,9 @@
 package com.btelly.ui.adapter
 
 import com.btelly.core.ui.base.UiCarSpacing
+import com.btelly.core.ui.base.UiDisplayMode
+import androidx.appcompat.content.res.AppCompatResources
+import android.graphics.Bitmap
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.LayoutInflater
@@ -51,7 +54,8 @@ class VideoDetailContentAdapter(
     private val onBackFocus: () -> Boolean,
     private val onFollowClick: () -> Unit,
     private val onTripleAction: () -> Unit,
-    private val onCommentClick: () -> Unit
+    private val onCommentClick: () -> Unit,
+    private val onCoverLoaded: ((Bitmap) -> Unit)? = null
 ) : ListAdapter<VideoDetailContentAdapter.Row, RecyclerView.ViewHolder>(RowItemCallback) {
 
     sealed interface Row {
@@ -103,6 +107,7 @@ class VideoDetailContentAdapter(
                 onFollowClick,
                 onTripleAction,
                 onCommentClick,
+                onCoverLoaded,
                 parent.context
             )
 
@@ -146,6 +151,7 @@ class VideoDetailContentAdapter(
         private val onFollowClick: () -> Unit,
         private val onTripleAction: () -> Unit,
         private val onCommentClick: () -> Unit,
+        private val onCoverLoaded: ((Bitmap) -> Unit)?,
         private val context: Context
     ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -309,7 +315,8 @@ class VideoDetailContentAdapter(
                 imageView = binding.imageCover,
                 url = view.pic,
                 placeholder = R.drawable.default_video,
-                error = R.drawable.default_video
+                error = R.drawable.default_video,
+                onBitmapLoaded = onCoverLoaded
             )
 
             binding.textTitle.text = view.title
@@ -426,24 +433,28 @@ class VideoDetailContentAdapter(
         }
 
         private fun createTagView(text: String): AppCompatTextView {
-            val textSizePx = context.resources.getDimension(R.dimen.px24)
-            val ta = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
-            val textColor = ta.getColor(0, 0)
-            ta.recycle()
+            val textSizePx = context.resources.getDimension(R.dimen.text_label)
+            val padH = context.resources.getDimensionPixelSize(R.dimen.space_12)
+            val padV = context.resources.getDimensionPixelSize(R.dimen.space_4)
+            val gap = context.resources.getDimensionPixelSize(R.dimen.space_8)
+            val chipTextColors = AppCompatResources.getColorStateList(context, R.color.selector_tag_chip_text)
             return AppCompatTextView(context).apply {
                 this.text = text
                 tag = text
-                setTextSize(0, textSizePx)
-                setTextColor(textColor)
-                setBackgroundResource(R.drawable.button_common)
-                setPadding(15, 3, 15, 3)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSizePx)
+                if (chipTextColors != null) {
+                    setTextColor(chipTextColors)
+                } else {
+                    setTextColor(context.resolveThemeColor(R.attr.tvTextSecondary))
+                }
+                setBackgroundResource(R.drawable.bg_tag_chip)
+                setPadding(padH, padV, padH, padV)
                 layoutParams = FlexboxLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    topMargin = 5
-                    bottomMargin = 3
-                    rightMargin = 8
+                    bottomMargin = gap
+                    rightMargin = gap
                 }
                 isClickable = true
                 isFocusable = true
@@ -483,22 +494,20 @@ class VideoDetailContentAdapter(
             relationAttribute = attribute
             val isMutual = attribute == 6
             val isFollowing = attribute == 2 || attribute == 6
-            val white = ContextCompat.getColorStateList(context, android.R.color.white)
+            val pillColors = AppCompatResources.getColorStateList(context, R.color.selector_secondary_pill_text)
+            if (pillColors != null) {
+                binding.textFollow.setTextColor(pillColors)
+                binding.iconFollow.imageTintList = pillColors
+            }
             if (isMutual) {
                 binding.textFollow.text = context.getString(R.string.follow_as_friend)
-                binding.textFollow.setTextColor(ContextCompat.getColor(context, android.R.color.white))
                 binding.iconFollow.setImageResource(R.drawable.ic_check)
-                binding.iconFollow.imageTintList = white
             } else if (isFollowing) {
                 binding.textFollow.text = context.getString(R.string.followed)
-                binding.textFollow.setTextColor(ContextCompat.getColor(context, android.R.color.white))
                 binding.iconFollow.setImageResource(R.drawable.ic_check)
-                binding.iconFollow.imageTintList = white
             } else {
                 binding.textFollow.text = context.getString(R.string.follow)
-                binding.textFollow.setTextColor(ContextCompat.getColor(context, android.R.color.white))
                 binding.iconFollow.setImageResource(R.drawable.ic_plus)
-                binding.iconFollow.imageTintList = white
             }
         }
 
@@ -719,7 +728,7 @@ class VideoDetailContentAdapter(
                     for (i in 0 until rv.childCount) {
                         val child = rv.getChildAt(i)
                         val vh = rv.getChildViewHolder(child)
-                        child.nextFocusLeftId = if (vh.bindingAdapterPosition == firstPos) {
+                        child.nextFocusLeftId = if (UiDisplayMode.isCarMode && vh.bindingAdapterPosition == firstPos) {
                             R.id.button_back_1
                         } else {
                             View.NO_ID

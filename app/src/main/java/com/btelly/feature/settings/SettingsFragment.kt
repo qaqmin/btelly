@@ -205,12 +205,16 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
 
     override fun initView() {
         binding.tvTitle.text = getString(R.string.setting)
+        val showBack = UiDisplayMode.isCarMode
+        binding.buttonBack.visibility = if (showBack) View.VISIBLE else View.GONE
+        binding.buttonBack.isFocusable = showBack
         binding.buttonBack.setOnClickListener {
             navigateBackFromUi()
         }
         initSettings()
         setupRecyclerView()
         setupCategoryButtons()
+        refreshInspectorDeviceStatus()
     }
 
     override fun initData() {
@@ -334,15 +338,50 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
     }
 
     private fun setupRecyclerView() {
-        adapter = SettingAdapter { position, item ->
-            onSettingItemClick(position, item)
-        }
+        adapter = SettingAdapter(
+            onItemClick = { position, item ->
+                onSettingItemClick(position, item)
+                updateInspectorForItem(item)
+                refreshInspectorDeviceStatus()
+            },
+            onItemFocused = { _, item ->
+                updateInspectorForItem(item)
+            }
+        )
         val layoutManager = createExtraSpaceLayoutManager(
             resources.getDimensionPixelSize(R.dimen.px200)
         )
         binding.recyclerViewSetting.layoutManager = layoutManager
         binding.recyclerViewSetting.adapter = adapter
         binding.recyclerViewSetting.itemAnimator = null
+    }
+
+    private fun updateInspectorForItem(item: SettingModel) {
+        if (!isAdded || view == null) return
+        binding.inspectorSettingTitle.text = item.title
+        val currentVal = item.info.takeIf { it.isNotBlank() }?.let { "当前值：$it\n\n" }.orEmpty()
+        val hint = when {
+            item.title.contains("硬件兼容") -> "自动识别芯片平台与解码策略；弱板电视推荐保持「自动」以防止硬解丢帧。"
+            item.title.contains("OpenGL") -> "高带宽设备启用 OpenGL 纹理图集单次绘制零 CPU 负担；弱板设备自动走优化版双层 Canvas 保护视频解码带宽。"
+            item.title.contains("皮肤") || item.title.contains("主题") -> "支持 7 套影院深浅色主题，切换后全站玻璃浮层、聚焦发光环与氛围光自动同步。"
+            item.title.contains("显示模式") -> "电视模式隐藏手机风格返回键并优化遥控焦点；车机模式自动放大触控热区并保留触控返回。"
+            item.title.contains("画质") || item.title.contains("编码") -> "设置默认视频分辨率与编码优先级（HEVC / AV1 / AVC），兼顾清晰度与硬件流畅度。"
+            item.title.contains("弹幕") -> "实时调节弹幕密度、字号、速度、透明度与渲染引擎，不影响正在播放的视频流。"
+            item.title.contains("青少年") -> "开启后可设置观看时长与内容过滤规则，保护未成年人观影健康。"
+            else -> "按遥控器确认键可切换或调整此项设置，更改立即生效。"
+        }
+        binding.inspectorSettingDesc.text = currentVal + hint
+    }
+
+    private fun refreshInspectorDeviceStatus() {
+        if (!isAdded || view == null) return
+        val compatMode = com.btelly.core.common.media.HardwareCompatMode.fromSettingValue(
+            appSettings.getCachedString("hardware_compat_mode", null)
+        )
+        val glPref = appSettings.getCachedString("dm_gl_accel", "自动")
+        val hwLabel = com.btelly.core.common.media.DeviceHardwareProfile.formatSettingSummary(compatMode)
+        val dmLabel = com.btelly.core.common.media.DeviceHardwareProfile.formatGlDanmakuSummary(glPref, compatMode)
+        binding.inspectorDeviceStatus.text = "硬件分级：$hwLabel\n弹幕引擎：$dmLabel\n版本：v${BuildConfig.VERSION_NAME}"
     }
 
     private fun setupCategoryButtons() {

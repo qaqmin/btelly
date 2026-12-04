@@ -5,6 +5,16 @@
     android:layout_height="match_parent"
     android:background="?attr/tvSurface">
 
+    <!-- UI 2.0 零模糊径向氛围光层：封面加载后由 AmbientColorExtractor 注入 -->
+    <View
+        android:id="@+id/view_ambient_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no" />
+
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/button_back_1"
         android:layout_width="@dimen/px100"
@@ -29,5 +39,6 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@+id/button_back_1"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_goneMarginStart="@dimen/space_40" />
 </androidx.constraintlayout.widget.ConstraintLayout>

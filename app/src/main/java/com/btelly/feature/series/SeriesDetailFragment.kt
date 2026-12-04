@@ -23,6 +23,7 @@ import com.btelly.model.series.SeriesUserState
 import com.btelly.model.video.VideoModel
 import com.btelly.ui.adapter.SeriesDetailContentAdapter
 import com.btelly.core.navigation.VideoRouteNavigator
+import com.btelly.core.ui.base.UiDisplayMode
 import com.btelly.core.ui.navigation.navigateBackFromUi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -119,6 +120,9 @@ class SeriesDetailFragment : Fragment() {
                 }
             }
         })
+        val showBackArrow = UiDisplayMode.isCarMode
+        binding.buttonBack1.visibility = if (showBackArrow) View.VISIBLE else View.GONE
+        binding.buttonBack1.isFocusable = showBackArrow
         binding.buttonBack1.setOnClickListener {
             navigateBackFromUi()
         }
@@ -351,6 +355,7 @@ class SeriesDetailFragment : Fragment() {
             return true
         }
         lastFocusedArea = FocusArea.BACK
+        if (!binding.buttonBack1.isShown) return false
         return binding.buttonBack1.requestFocus()
     }
 

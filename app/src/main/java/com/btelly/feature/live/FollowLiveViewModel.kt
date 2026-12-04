@@ -38,9 +38,10 @@ class FollowLiveViewModel(
             liveRepository.getLiveFollowList(page = 1).fold(
                 onSuccess = { page ->
                     nextPage = 2
+                    val (live, offline) = LiveCategoryFilter.splitFollowRooms(page.rooms)
                     _state.value = State(
-                        liveRooms = page.rooms.filter { it.liveStatus != 0 },
-                        offlineRooms = page.rooms.filter { it.liveStatus == 0 },
+                        liveRooms = live,
+                        offlineRooms = offline,
                         endReached = !page.hasMore
                     )
                 },
@@ -59,9 +60,10 @@ class FollowLiveViewModel(
             liveRepository.getLiveFollowList(page = nextPage).fold(
                 onSuccess = { page ->
                     nextPage += 1
+                    val (live, offline) = LiveCategoryFilter.splitFollowRooms(page.rooms)
                     _state.value = _state.value.copy(
-                        liveRooms = _state.value.liveRooms + page.rooms.filter { it.liveStatus != 0 },
-                        offlineRooms = _state.value.offlineRooms + page.rooms.filter { it.liveStatus == 0 },
+                        liveRooms = _state.value.liveRooms + live,
+                        offlineRooms = _state.value.offlineRooms + offline,
                         loadingMore = false,
                         endReached = !page.hasMore
                     )

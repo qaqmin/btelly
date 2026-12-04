@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:background="@drawable/bg_shell"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_shell"
+    android:clipChildren="false"
+    android:clipToPadding="false">
     <!--
       ~ 默认不设 background drawable，避免冷启动 inflate 时主线程同步 decode 26KB 全屏 webp
       ~ (实测在低端 TV / 模拟器上 100~300ms)。
@@ -11,65 +14,79 @@
       -->
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/mainBackgroundImage"
-        android:visibility="gone"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"/>
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- v4.0 顶部悬浮玻璃胶囊导航栏：释放 100% 水平屏幕宽度 -->
     <com.btelly.core.ui.navigation.TabBarView
         android:id="@+id/myTabView"
-        android:layout_width="@dimen/rail_width"
-        android:layout_height="match_parent"
-        app:layout_constraintStart_toStartOf="parent"/>
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:elevation="4dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <View
         android:id="@+id/divide"
-        android:background="?attr/tvDivider"
-        android:layout_width="@dimen/px1"
-        android:layout_height="match_parent"
-        android:layout_marginTop="@dimen/px120"
-        android:layout_marginBottom="@dimen/px120"
-        app:layout_constraintStart_toEndOf="@+id/myTabView"/>
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_marginStart="32dp"
+        android:layout_marginEnd="32dp"
+        android:background="@drawable/bg_top_nav_divider"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/myTabView" />
+
     <FrameLayout
         android:id="@+id/container"
         android:layout_width="0dp"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/divide"/>
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/divide" />
+
     <TextView
-        android:textColor="?android:attr/textColorPrimary"
         android:id="@+id/textViewDebug"
-        android:visibility="gone"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:textColor="?android:attr/textColorPrimary"
+        android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"/>
+        app:layout_constraintTop_toTopOf="parent" />
 
     <!-- 青少年模式：休息期间全屏遮罩 + 倒计时 -->
     <LinearLayout
         android:id="@+id/teenRestOverlay"
-        android:visibility="gone"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:background="#FF000000"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
         android:orientation="vertical"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:visibility="gone">
         <TextView
             android:id="@+id/teenRestTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/px60"
+            android:gravity="center"
             android:text="请关闭电视注意休息"
             android:textColor="#FFFFFF"
             android:textSize="@dimen/px48"
-            android:textStyle="bold"
-            android:gravity="center"
-            android:layout_marginBottom="@dimen/px60"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"/>
+            android:textStyle="bold" />
         <TextView
             android:id="@+id/teenRestCountdown"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
             android:textColor="#FFFFFF"
             android:textSize="@dimen/px80"
-            android:textStyle="bold"
-            android:gravity="center"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"/>
+            android:textStyle="bold" />
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

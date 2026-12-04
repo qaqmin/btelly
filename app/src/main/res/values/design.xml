@@ -33,7 +33,7 @@
     <dimen name="text_caption">10sp</dimen>
 
     <!-- 视频卡 -->
-    <dimen name="card_radius">12dp</dimen>
+    <dimen name="card_radius">14dp</dimen>
     <dimen name="card_padding_h">8dp</dimen>
     <dimen name="card_padding_top">8dp</dimen>
     <dimen name="card_padding_bottom">8dp</dimen>

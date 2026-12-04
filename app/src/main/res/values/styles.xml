@@ -17,7 +17,7 @@
         <item name="android:layout_width">@dimen/rail_indicator_width</item>
         <item name="android:layout_height">@dimen/rail_indicator_height</item>
         <item name="android:layout_gravity">start|center_vertical</item>
-        <item name="android:background">?attr/tvAccent</item>
+        <item name="android:background">@drawable/bg_rail_indicator</item>
         <item name="android:visibility">gone</item>
     </style>
     <style name="RailNavItemContent">

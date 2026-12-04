@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI 2.0 左侧导航轨表面：轻微抬升以与主画布拉开空间层级，随 7 套皮肤自动适配。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="?attr/tvSurfaceRaised"
+        android:endColor="?attr/tvSurface"
+        android:type="linear" />
+</shape>

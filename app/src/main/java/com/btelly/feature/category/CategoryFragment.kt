@@ -109,7 +109,14 @@ class CategoryFragment : BaseFragment<FragmentCategoryBinding>(), MainTabFocusTa
         categories.add(CategoryModel(11, resources.getString(R.string.series)))
 
         adapter.setCategories(categories)
-        
+        tabLayout.applyChipTabStyle()
+        tabLayout.enableTouchNavigation(
+            viewPager = viewPager,
+            onNavigateDown = ::focusCurrentPagePrimaryContent,
+            onTabReselected = {
+                adapter.getCurrentFragment(viewPager.currentItem)?.refresh()
+            }
+        )
         viewPager.currentItem = 0
     }
 

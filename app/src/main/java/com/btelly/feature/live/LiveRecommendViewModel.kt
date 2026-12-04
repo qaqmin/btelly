@@ -2,9 +2,14 @@ package com.btelly.feature.live
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.btelly.model.live.LiveListWrapper
-import com.btelly.repository.LiveRepository
 import com.btelly.core.common.log.AppLog
+import com.btelly.model.live.LiveFollowPage
+import com.btelly.model.live.LiveListWrapper
+import com.btelly.model.live.LiveRoomModule
+import com.btelly.model.live.LiveRoomWrapper
+import com.btelly.repository.LiveRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,8 +53,17 @@ class LiveRecommendViewModel(
             val t0 = System.currentTimeMillis()
             AppLog.d("LivePerf", "LiveRecommendVM.loadData: 开始请求推荐数据, forceRefresh=$forceRefresh")
 
-            liveRepository.getLiveRecommend(forceRefresh = forceRefresh).fold(
-                onSuccess = { data ->
+            val (recommendResult, followPage) = coroutineScope {
+                val recDeferred = async { liveRepository.getLiveRecommend(forceRefresh = forceRefresh) }
+                val followDeferred = async {
+                    runCatching { liveRepository.getLiveFollowList(page = 1, pageSize = 29).getOrNull() }.getOrNull()
+                }
+                recDeferred.await() to followDeferred.await()
+            }
+
+            recommendResult.fold(
+                onSuccess = { rawData ->
+                    val data = mergeRealtimeFollowSection(rawData, followPage)
                     val elapsed = System.currentTimeMillis() - t0
                     AppLog.d("LivePerf", "LiveRecommendVM.loadData: 推荐数据返回, 耗时=${elapsed}ms, " +
                         "recommendRoomCount=${data.recommendRoomList?.size ?: 0}, " +
@@ -73,6 +87,44 @@ class LiveRecommendViewModel(
 
             _loading.value = false
         }
+    }
+
+    /**
+     * B 站推荐首页接口（index/getList）边缘缓存较长，其中的「我的关注」常滞后显示已关播主播。
+     * 这里只要实时关注接口（user/following）返回成功，就用严格 liveStatus == 1（正在直播）的
+     * 实时结果强制覆盖「我的关注」模块，已下播或切入轮播的主播立即移出开播栏。
+     */
+    private fun mergeRealtimeFollowSection(
+        data: LiveListWrapper,
+        followPage: LiveFollowPage?
+    ): LiveListWrapper {
+        val existing = data.roomList.orEmpty()
+        if (followPage == null) {
+            return data
+        }
+
+        val nonFollowSections = existing.filterNot {
+            it.moduleInfo?.title?.contains(LiveRecommendAdapter.FOLLOW_SECTION_TITLE) == true
+        }
+        val (liveRooms, _) = LiveCategoryFilter.splitFollowRooms(followPage.rooms)
+        if (liveRooms.isEmpty() && followPage.rooms.isEmpty()) {
+            return data.copy(roomList = nonFollowSections)
+        }
+
+        val title = if (liveRooms.isNotEmpty()) {
+            LiveRecommendAdapter.FOLLOW_SECTION_TITLE
+        } else {
+            "${LiveRecommendAdapter.FOLLOW_SECTION_TITLE}（暂无开播）"
+        }
+        val followWrapper = LiveRoomWrapper(
+            list = liveRooms,
+            moduleInfo = LiveRoomModule(
+                id = 0,
+                title = title,
+                link = "follow"
+            )
+        )
+        return data.copy(roomList = listOf(followWrapper) + nonFollowSections)
     }
 
     private fun hasContent(data: LiveListWrapper): Boolean {

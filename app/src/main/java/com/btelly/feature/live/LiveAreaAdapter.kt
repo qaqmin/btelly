@@ -63,7 +63,8 @@ class LiveAreaAdapter(
         }
 
         fun bind(item: LiveAreaCategory) {
-            binding.root.contentDescription = item.title.ifBlank { item.name }
+            val label = item.name.ifBlank { item.title }
+            binding.root.contentDescription = label
             ImageLoader.loadSmallSquare(
                 imageView = binding.imageView,
                 url = item.pic,

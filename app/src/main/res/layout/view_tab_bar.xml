@@ -1,266 +1,436 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  UI 2.0 导航轨：品牌头 + 图标标签横排导航项 + 底部头像/设置。
-  几何用 px 缩放维度（随面板收缩，见 docs/ui-redesign-plan.md）；
-  颜色走主题令牌（tvSurface/tvAccent/tvTextTertiary），换皮肤自动跟随。
-  TabBarView.kt 依赖本布局的 id 契约：button_* / label_* / indicator_* / nav_* / image_avatar。
+  v4.0 影院沉浸顶部悬浮胶囊导航栏（Apple TV 风格）：
+  左侧品牌徽标 + 中央玻璃胶囊主导航（首页/分区/动态/直播/CCTV/我的）+ 右侧圆形玻璃工具组（搜索/头像/设置）+ 时钟。
+  100% 保留 TabBarView.kt 的全套 ID 契约（button_* / label_* / indicator_* / nav_* / image_avatar）。
 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="@dimen/rail_width"
-    android:layout_height="match_parent"
-    android:background="?attr/tvSurface"
-    android:orientation="vertical"
-    android:paddingTop="@dimen/rail_brand_margin_top"
-    android:paddingBottom="@dimen/rail_bottom_margin">
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:paddingStart="20dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="10dp">
 
-    <!-- 品牌头 -->
+    <!-- 左侧：品牌头 -->
     <LinearLayout
         android:id="@+id/brand_header"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:layout_marginStart="@dimen/rail_item_margin_h"
-        android:layout_marginEnd="@dimen/rail_item_margin_h"
-        android:layout_marginBottom="@dimen/rail_brand_margin_bottom"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="@+id/nav_pill_dock"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/nav_pill_dock">
 
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/brand_logo"
-            android:layout_width="@dimen/rail_brand_size"
-            android:layout_height="@dimen/rail_brand_size"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:contentDescription="@string/app_name"
             android:src="@drawable/ic_brand_btelly" />
 
         <TextView
             android:id="@+id/brand_name"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/rail_label_margin_start"
-            android:layout_weight="1"
+            android:layout_marginStart="8dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/app_name"
             android:textColor="?attr/tvTextPrimary"
-            android:textSize="@dimen/rail_brand_text_size"
+            android:textSize="17sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 搜索（tab 索引 6） -->
-    <FrameLayout
-        android:id="@+id/nav_search"
-        style="@style/RailNavItem"
-        android:layout_marginTop="0dp">
+    <!-- 中央：悬浮玻璃胶囊主导航 -->
+    <LinearLayout
+        android:id="@+id/nav_pill_dock"
+        android:layout_width="wrap_content"
+        android:layout_height="46dp"
+        android:background="@drawable/bg_top_nav_dock"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="4dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/nav_right_actions"
+        app:layout_constraintStart_toEndOf="@+id/brand_header"
+        app:layout_constraintTop_toTopOf="parent">
 
-        <View
-            android:id="@+id/indicator_search"
-            style="@style/RailIndicator" />
+        <!-- 首页（tab 索引 0） -->
+        <FrameLayout
+            android:id="@+id/nav_home"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_top_nav_item"
+            android:clickable="true"
+            android:focusable="true">
 
-        <LinearLayout style="@style/RailNavItemContent">
+            <View
+                android:id="@+id/indicator_home"
+                android:layout_width="16dp"
+                android:layout_height="2.5dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_rail_indicator"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/button_home"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/home"
+                    app:srcCompat="@drawable/ic_home" />
+
+                <TextView
+                    android:id="@+id/label_home"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:text="@string/home"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 分区（tab 索引 1） -->
+        <FrameLayout
+            android:id="@+id/nav_category"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_top_nav_item"
+            android:clickable="true"
+            android:focusable="true">
+
+            <View
+                android:id="@+id/indicator_category"
+                android:layout_width="16dp"
+                android:layout_height="2.5dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_rail_indicator"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/button_category"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/zone"
+                    app:srcCompat="@drawable/tab_recommend" />
+
+                <TextView
+                    android:id="@+id/label_category"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:text="@string/zone"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 动态（tab 索引 2） -->
+        <FrameLayout
+            android:id="@+id/nav_dynamic"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_top_nav_item"
+            android:clickable="true"
+            android:focusable="true">
+
+            <View
+                android:id="@+id/indicator_dynamic"
+                android:layout_width="16dp"
+                android:layout_height="2.5dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_rail_indicator"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/button_dynamic"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/dynamic"
+                    app:srcCompat="@drawable/tab_dynamic" />
+
+                <TextView
+                    android:id="@+id/label_dynamic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:text="@string/dynamic"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 直播（tab 索引 3） -->
+        <FrameLayout
+            android:id="@+id/nav_live"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_top_nav_item"
+            android:clickable="true"
+            android:focusable="true">
+
+            <View
+                android:id="@+id/indicator_live"
+                android:layout_width="16dp"
+                android:layout_height="2.5dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_rail_indicator"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/button_live"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/live"
+                    app:srcCompat="@drawable/tab_live" />
+
+                <TextView
+                    android:id="@+id/label_live"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:text="@string/live"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- CCTV（tab 索引 4，默认隐藏） -->
+        <FrameLayout
+            android:id="@+id/nav_cctv_live"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_top_nav_item"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone">
+
+            <View
+                android:id="@+id/indicator_cctv_live"
+                android:layout_width="16dp"
+                android:layout_height="2.5dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_rail_indicator"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/button_cctv_live"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/cctv_live"
+                    app:srcCompat="@drawable/ic_tv" />
+
+                <TextView
+                    android:id="@+id/label_cctv_live"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:text="@string/cctv_live"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 我的（tab 索引 5） -->
+        <FrameLayout
+            android:id="@+id/nav_me"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_top_nav_item"
+            android:clickable="true"
+            android:focusable="true">
+
+            <View
+                android:id="@+id/indicator_me"
+                android:layout_width="16dp"
+                android:layout_height="2.5dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_rail_indicator"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/button_me"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/me"
+                    app:srcCompat="@drawable/tab_me" />
+
+                <TextView
+                    android:id="@+id/label_me"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:text="@string/me"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 右侧：圆形玻璃功能按钮（搜索 / 头像 / 设置） -->
+    <LinearLayout
+        android:id="@+id/nav_right_actions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="@+id/nav_pill_dock"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/nav_pill_dock">
+
+        <!-- 搜索（tab 索引 6） -->
+        <FrameLayout
+            android:id="@+id/nav_search"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_top_nav_circle"
+            android:clickable="true"
+            android:focusable="true">
+
+            <View
+                android:id="@+id/indicator_search"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/button_search"
-                style="@style/RailNavIcon"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:layout_gravity="center"
                 android:contentDescription="@string/search"
                 app:srcCompat="@drawable/ic_search" />
 
             <TextView
                 android:id="@+id/label_search"
-                style="@style/RailNavLabel"
-                android:text="@string/search" />
-        </LinearLayout>
-    </FrameLayout>
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:text="@string/search"
+                android:visibility="gone" />
+        </FrameLayout>
 
-    <!-- 首页（tab 索引 0） -->
-    <FrameLayout
-        android:id="@+id/nav_home"
-        style="@style/RailNavItem">
-
-        <View
-            android:id="@+id/indicator_home"
-            style="@style/RailIndicator" />
-
-        <LinearLayout style="@style/RailNavItemContent">
-
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/button_home"
-                style="@style/RailNavIcon"
-                android:contentDescription="@string/home"
-                app:srcCompat="@drawable/ic_home" />
-
-            <TextView
-                android:id="@+id/label_home"
-                style="@style/RailNavLabel"
-                android:text="@string/home" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- 分区（tab 索引 1） -->
-    <FrameLayout
-        android:id="@+id/nav_category"
-        style="@style/RailNavItem">
-
-        <View
-            android:id="@+id/indicator_category"
-            style="@style/RailIndicator" />
-
-        <LinearLayout style="@style/RailNavItemContent">
-
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/button_category"
-                style="@style/RailNavIcon"
-                android:contentDescription="@string/zone"
-                app:srcCompat="@drawable/tab_recommend" />
-
-            <TextView
-                android:id="@+id/label_category"
-                style="@style/RailNavLabel"
-                android:text="@string/zone" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- 动态（tab 索引 2） -->
-    <FrameLayout
-        android:id="@+id/nav_dynamic"
-        style="@style/RailNavItem">
-
-        <View
-            android:id="@+id/indicator_dynamic"
-            style="@style/RailIndicator" />
-
-        <LinearLayout style="@style/RailNavItemContent">
-
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/button_dynamic"
-                style="@style/RailNavIcon"
-                android:contentDescription="@string/dynamic"
-                app:srcCompat="@drawable/tab_dynamic" />
-
-            <TextView
-                android:id="@+id/label_dynamic"
-                style="@style/RailNavLabel"
-                android:text="@string/dynamic" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- 直播（tab 索引 3） -->
-    <FrameLayout
-        android:id="@+id/nav_live"
-        style="@style/RailNavItem">
-
-        <View
-            android:id="@+id/indicator_live"
-            style="@style/RailIndicator" />
-
-        <LinearLayout style="@style/RailNavItemContent">
-
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/button_live"
-                style="@style/RailNavIcon"
-                android:contentDescription="@string/live"
-                app:srcCompat="@drawable/tab_live" />
-
-            <TextView
-                android:id="@+id/label_live"
-                style="@style/RailNavLabel"
-                android:text="@string/live" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- CCTV（tab 索引 4，默认隐藏） -->
-    <FrameLayout
-        android:id="@+id/nav_cctv_live"
-        style="@style/RailNavItem"
-        android:visibility="gone">
-
-        <View
-            android:id="@+id/indicator_cctv_live"
-            style="@style/RailIndicator" />
-
-        <LinearLayout style="@style/RailNavItemContent">
-
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/button_cctv_live"
-                style="@style/RailNavIcon"
-                android:contentDescription="@string/cctv_live"
-                app:srcCompat="@drawable/ic_tv" />
-
-            <TextView
-                android:id="@+id/label_cctv_live"
-                style="@style/RailNavLabel"
-                android:text="@string/cctv_live" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- 我的（tab 索引 5） -->
-    <FrameLayout
-        android:id="@+id/nav_me"
-        style="@style/RailNavItem">
-
-        <View
-            android:id="@+id/indicator_me"
-            style="@style/RailIndicator" />
-
-        <LinearLayout style="@style/RailNavItemContent">
-
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/button_me"
-                style="@style/RailNavIcon"
-                android:contentDescription="@string/me"
-                app:srcCompat="@drawable/tab_me" />
-
-            <TextView
-                android:id="@+id/label_me"
-                style="@style/RailNavLabel"
-                android:text="@string/me" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <Space
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
-
-    <!-- 头像（用户入口） -->
-    <FrameLayout
-        android:id="@+id/nav_avatar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/rail_item_margin_h"
-        android:layout_marginEnd="@dimen/rail_item_margin_h"
-        android:layout_marginBottom="@dimen/rail_gap"
-        android:background="@drawable/bg_rail_item"
-        android:clickable="true"
-        android:focusable="true"
-        android:padding="@dimen/rail_gap">
-
-        <com.btelly.core.ui.image.AvatarBadgeView
-            android:id="@+id/image_avatar"
-            android:layout_width="@dimen/rail_avatar_size"
-            android:layout_height="@dimen/rail_avatar_size"
-            android:layout_gravity="center_horizontal"
-            android:contentDescription="@string/user"
-            android:scaleType="centerCrop"
-            app:srcCompat="@drawable/default_avatar" />
-    </FrameLayout>
-
-    <!-- 设置 -->
-    <FrameLayout
-        android:id="@+id/nav_setting"
-        style="@style/RailNavItem">
-
-        <LinearLayout style="@style/RailNavItemContent">
+        <!-- 设置 -->
+        <FrameLayout
+            android:id="@+id/nav_setting"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_top_nav_circle"
+            android:clickable="true"
+            android:focusable="true">
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/button_setting"
-                style="@style/RailNavIcon"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:layout_gravity="center"
                 android:contentDescription="@string/setting"
                 app:srcCompat="@drawable/ic_setting" />
 
             <TextView
                 android:id="@+id/label_setting"
-                style="@style/RailNavLabel"
-                android:text="@string/setting" />
-        </LinearLayout>
-    </FrameLayout>
-</LinearLayout>
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:text="@string/setting"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- 头像（用户入口） -->
+        <FrameLayout
+            android:id="@+id/nav_avatar"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_top_nav_circle"
+            android:clickable="true"
+            android:focusable="true"
+            android:padding="3dp">
+
+            <com.btelly.core.ui.image.AvatarBadgeView
+                android:id="@+id/image_avatar"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_gravity="center"
+                android:contentDescription="@string/user"
+                android:scaleType="centerCrop"
+                app:srcCompat="@drawable/default_avatar" />
+        </FrameLayout>
+    </LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

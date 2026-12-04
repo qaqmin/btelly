@@ -1177,7 +1177,11 @@ class MyPlayerView @JvmOverloads constructor(
             event.action == KeyEvent.ACTION_DOWN &&
             settingView?.isShowing() != true
         ) {
-            showHideSettingView(true)
+            if (settingView?.hasLiveQualities() == true) {
+                showLiveQualityMenu()
+            } else {
+                showHideSettingView(true)
+            }
             return true
         }
 

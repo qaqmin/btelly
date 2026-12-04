@@ -52,11 +52,17 @@ fun View.animateFocusSpring(
 }
 
 /** 自带焦点监听的便捷版（仅用于无业务焦点监听的视图）。 */
-fun View.attachFocusSpring(scale: Float = UiMotion.FOCUS_SCALE) {
+fun View.attachFocusSpring(
+    scale: Float = UiMotion.FOCUS_SCALE,
+    onFocusChanged: ((View, Boolean) -> Unit)? = null
+) {
     if (!isFocusable) return
     if (getTag(R.id.tag_focus_spring) != null) return
     setTag(R.id.tag_focus_spring, true)
-    setOnFocusChangeListener { v, hasFocus -> v.animateFocusSpring(hasFocus, scale) }
+    setOnFocusChangeListener { v, hasFocus ->
+        v.animateFocusSpring(hasFocus, scale)
+        onFocusChanged?.invoke(v, hasFocus)
+    }
 }
 
 /**

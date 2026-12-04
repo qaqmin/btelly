@@ -1,7 +1,6 @@
 // B视机（BTelly）— by QAQMin (min09577)
 package com.btelly.core.ui.navigation
 
-import com.btelly.core.ui.focus.attachFocusSpring
 import android.content.Context
 import android.graphics.PorterDuff
 import android.util.AttributeSet
@@ -17,16 +16,20 @@ import com.btelly.core.ui.base.ScaledTextView
 import com.btelly.core.ui.base.UiCarSpacing
 import com.btelly.core.ui.base.UiDisplayMode
 import com.btelly.core.ui.base.UiTextScale
+import com.btelly.core.ui.focus.SpatialFocusNavigator
+import com.btelly.core.ui.focus.attachFocusSpring
 import com.btelly.core.ui.image.AvatarBadgeView
 import com.btelly.core.ui.image.ImageLoader
-import com.btelly.core.ui.focus.SpatialFocusNavigator
 
 /**
- * UI 2.0 导航轨（见 docs/ui-redesign-plan.md 第四节）。
+ * v4.0 影院沉浸顶部悬浮玻璃胶囊导航栏（Apple TV 风格）。
  *
- * 结构：品牌头 + 图标标签横排导航项（激活项带左侧指示条）+ 底部头像/设置。
- * 公开 API 与按键行为与此前一致，MainActivity 无需改动；颜色走主题令牌
- * （tvAccent / tvTextTertiary），七套皮肤自动跟随。
+ * 结构：左侧品牌头 + 中央悬浮胶囊主导航（首页/分区/动态/直播/CCTV/我的）+ 右侧圆形玻璃工具按钮（搜索/设置/头像）。
+ * 交互：
+ * - DPAD_DOWN 从任意顶栏项无缝进入当前页面内容区；
+ * - DPAD_LEFT / DPAD_RIGHT 横向流畅穿梭整个顶栏；
+ * - DPAD_UP 锁定在顶栏不越界；
+ * - 聚焦态自动反色为 tvAccentOn（配合发光 tvAccent 胶囊），7 套深浅皮肤均具备极高对比度。
  */
 class TabBarView @JvmOverloads constructor(
     context: Context,
@@ -34,7 +37,6 @@ class TabBarView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    /** 一个导航项：可聚焦容器 + 图标 + 标签 + 激活指示条。 */
     private class NavItem(
         val container: View,
         val icon: ImageView,
@@ -61,13 +63,12 @@ class TabBarView @JvmOverloads constructor(
     private var onTabClickListener: OnTabClickListener? = null
 
     private val selectedColor: Int
+    private val focusedOnAccentColor: Int
     private val normalColor: Int
 
     init {
         val view = LayoutInflater.from(context).inflate(R.layout.view_tab_bar, this, true)
-        // 车机模式间距铺开：轨内边距、导航项触控高度与项间距乘 boost（电视模式零改动）
         UiCarSpacing.apply(view)
-        // 焦点弹簧溢出需要父级不裁剪（导航项放大才可见）
         clipChildren = false
         clipToPadding = false
         navSearch = navItem(view, R.id.nav_search, R.id.button_search, R.id.label_search, R.id.indicator_search)
@@ -84,14 +85,26 @@ class TabBarView @JvmOverloads constructor(
         tabButtons = listOf(navHome, navCategory, navDynamic, navLive, navCctvLive, navMe, navSearch)
 
         selectedColor = resolveThemeColor(R.attr.tvAccent, context.getColor(R.color.tv_accent))
-        normalColor = resolveThemeColor(R.attr.tvTextTertiary, context.getColor(R.color.tv_text_tertiary))
+        focusedOnAccentColor = resolveThemeColor(R.attr.tvAccentOn, context.getColor(R.color.tv_accent_on))
+        normalColor = resolveThemeColor(R.attr.tvTextSecondary, context.getColor(R.color.tv_text_secondary))
 
-        tabButtons.forEach { applyTabColor(it, false) }
-        applyTabColor(navSetting, false)
+        tabButtons.forEach { applyTabColor(it, isSelected = false, isFocused = false) }
+        applyTabColor(navSetting, isSelected = false, isFocused = false)
 
-        // 焦点弹簧（动效 Phase 1）：导航项聚焦放大回弹（轨无业务 focus 监听，attach 安全）
-        tabButtons.forEach { it.container.attachFocusSpring() }
-        navSetting.container.attachFocusSpring()
+        // 焦点弹簧 + 动态反色（聚焦时背景点亮 tvAccent，文字与图标自动切为 tvAccentOn）
+        tabButtons.forEachIndexed { index, item ->
+            item.container.attachFocusSpring(
+                onFocusChanged = { _, hasFocus ->
+                    applyTabColor(item, isSelected = (index == currentSelectedIndex), isFocused = hasFocus)
+                }
+            )
+        }
+        navSetting.container.attachFocusSpring(
+            onFocusChanged = { _, hasFocus ->
+                applyTabColor(navSetting, isSelected = false, isFocused = hasFocus)
+            }
+        )
+        navAvatar.attachFocusSpring()
 
         setupClickListeners()
     }
@@ -106,12 +119,10 @@ class TabBarView @JvmOverloads constructor(
         val container = root.findViewById<View>(containerId)
         val icon = root.findViewById<ImageView>(iconId)
         val label = root.findViewById<TextView>(labelId)
-        if (label !is ScaledTextView) {
-            // 自定义 View 内部 inflate 可能不经过 UiTextScaleFactory（如 AsyncLayoutInflater 预 inflate 路径），
-            // 标签此时不会跟随全局文字缩放，按轨基准字号手动补齐一次（含车机 boost，与 ScaledTextView 一致）
+        if (label.visibility == VISIBLE && label !is ScaledTextView) {
             label.setTextSize(
                 TypedValue.COMPLEX_UNIT_PX,
-                resources.getDimension(R.dimen.rail_label_size) * UiTextScale.scale() * UiDisplayMode.boost
+                resources.getDimension(R.dimen.text_body) * UiTextScale.scale() * UiDisplayMode.boost
             )
         }
         val indicator = if (indicatorId != 0) root.findViewById<View>(indicatorId) else container
@@ -127,13 +138,17 @@ class TabBarView @JvmOverloads constructor(
         }
     }
 
-    private fun applyTabColor(item: NavItem, isSelected: Boolean) {
-        val color = if (isSelected) selectedColor else normalColor
+    private fun applyTabColor(item: NavItem, isSelected: Boolean, isFocused: Boolean = item.container.isFocused) {
+        val color = when {
+            isFocused -> focusedOnAccentColor
+            isSelected -> selectedColor
+            else -> normalColor
+        }
         item.icon.setColorFilter(color, PorterDuff.Mode.SRC_IN)
         item.label.setTextColor(color)
         item.container.isSelected = isSelected
-        if (item !== navSetting) {
-            item.indicator.visibility = if (isSelected) VISIBLE else GONE
+        if (item !== navSetting && item !== navSearch) {
+            item.indicator.visibility = if (isSelected && !isFocused) VISIBLE else GONE
         }
     }
 
@@ -147,13 +162,10 @@ class TabBarView @JvmOverloads constructor(
                     return@setOnKeyListener false
                 }
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
                         onTabClickListener?.onTabNavigateRight(index) == true
                     }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> true
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        item === navSearch
-                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> true
                     else -> false
                 }
             }
@@ -167,8 +179,8 @@ class TabBarView @JvmOverloads constructor(
                 return@setOnKeyListener false
             }
             when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> true
-                KeyEvent.KEYCODE_DPAD_RIGHT -> onTabClickListener?.onSideButtonNavigateRight() ?: false
+                KeyEvent.KEYCODE_DPAD_UP -> true
+                KeyEvent.KEYCODE_DPAD_DOWN -> onTabClickListener?.onSideButtonNavigateRight() ?: false
                 else -> false
             }
         }
@@ -181,8 +193,9 @@ class TabBarView @JvmOverloads constructor(
                 return@setOnKeyListener false
             }
             when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> true
-                KeyEvent.KEYCODE_DPAD_RIGHT -> onTabClickListener?.onSideButtonNavigateRight() ?: false
+                KeyEvent.KEYCODE_DPAD_UP -> true
+                KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                KeyEvent.KEYCODE_DPAD_DOWN -> onTabClickListener?.onSideButtonNavigateRight() ?: false
                 else -> false
             }
         }
@@ -206,9 +219,9 @@ class TabBarView @JvmOverloads constructor(
             return
         }
 
-        tabButtons.getOrNull(currentSelectedIndex)?.let { applyTabColor(it, false) }
+        tabButtons.getOrNull(currentSelectedIndex)?.let { applyTabColor(it, isSelected = false) }
         currentSelectedIndex = index
-        applyTabColor(tabButtons[currentSelectedIndex], true)
+        applyTabColor(tabButtons[currentSelectedIndex], isSelected = true)
 
         if (index == 6) {
             onTabClickListener?.onSearchClick()
@@ -275,9 +288,9 @@ class TabBarView @JvmOverloads constructor(
 
     fun restoreTabHighlight(index: Int) {
         if (index < 0 || index >= tabButtons.size) return
-        tabButtons.getOrNull(currentSelectedIndex)?.let { applyTabColor(it, false) }
+        tabButtons.getOrNull(currentSelectedIndex)?.let { applyTabColor(it, isSelected = false) }
         currentSelectedIndex = index
-        applyTabColor(tabButtons[currentSelectedIndex], true)
+        applyTabColor(tabButtons[currentSelectedIndex], isSelected = true)
     }
 
     fun focusCurrentTab(): Boolean {
@@ -287,8 +300,8 @@ class TabBarView @JvmOverloads constructor(
     fun focusNearestButtonTo(anchorView: View?): Boolean {
         val candidates = buildList {
             addAll(tabButtons.map { it.container })
-            add(navAvatar)
             add(navSetting.container)
+            add(navAvatar)
         }.filter { it.visibility == VISIBLE && it.isFocusable }
         if (candidates.isEmpty()) {
             return false
@@ -296,7 +309,7 @@ class TabBarView @JvmOverloads constructor(
         return SpatialFocusNavigator.requestBestCandidate(
             anchorView = anchorView,
             candidates = candidates,
-            direction = View.FOCUS_LEFT,
+            direction = View.FOCUS_UP,
             fallback = {
                 focusCurrentTab() || candidates.firstOrNull()?.requestFocus() == true
             }

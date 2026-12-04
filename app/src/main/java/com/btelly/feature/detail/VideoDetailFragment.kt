@@ -22,7 +22,11 @@ import com.btelly.core.common.log.AppLog
 import com.btelly.core.common.settings.AppSettingsDataStore
 import com.btelly.core.common.time.TimeUtils
 import com.btelly.core.navigation.VideoRouteNavigator
+import android.graphics.Bitmap
+import com.btelly.core.ui.base.UiDisplayMode
 import com.btelly.core.ui.navigation.navigateBackFromUi
+import com.btelly.core.ui.theme.AmbientColorExtractor
+import com.btelly.core.ui.theme.resolveThemeColor
 import com.btelly.databinding.FragmentSeriesDetailBinding
 import com.btelly.event.AppEventHub
 import com.btelly.model.video.VideoModel
@@ -112,6 +116,7 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
 
     private var actionDialog: PlayerActionDialog? = null
     private var ownerDetailDialog: OwnerDetailDialog? = null
+    private var lastAmbientBitmapHash: Int = 0
 
     override fun onAttach(context: android.content.Context) {
         super.onAttach(context)
@@ -165,6 +170,28 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
         }, 150)
     }
 
+    private fun applyAmbientBackdrop(bitmap: Bitmap) {
+        if (!canTouchView() || bitmap.isRecycled) return
+        val identity = System.identityHashCode(bitmap)
+        if (identity == lastAmbientBitmapHash) return
+        lastAmbientBitmapHash = identity
+
+        val ctx = context ?: return
+        val surfaceColor = ctx.resolveThemeColor(R.attr.tvSurface)
+        val accentColor = ctx.resolveThemeColor(R.attr.tvAccent)
+        val drawable = AmbientColorExtractor.createDrawableFromBitmap(
+            bitmap = bitmap,
+            surfaceColor = surfaceColor,
+            fallbackAccent = accentColor
+        )
+        val backdrop = binding.viewAmbientBackdrop
+        backdrop.animate().cancel()
+        backdrop.background = drawable
+        if (backdrop.alpha < 1f) {
+            backdrop.animate().alpha(1f).setDuration(350L).start()
+        }
+    }
+
     private fun focusPlayButton() {
         val binding = _binding ?: return
         val header = binding.recyclerView.findViewHolderForAdapterPosition(0)?.itemView ?: return
@@ -193,6 +220,10 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
     }
 
     private fun setupViews() {
+        // UI 2.0：电视模式使用遥控器返回键，隐藏手机风格左上角返回箭头；车机触控模式保留
+        val showBackArrow = UiDisplayMode.isCarMode
+        binding.buttonBack1.visibility = if (showBackArrow) View.VISIBLE else View.GONE
+        binding.buttonBack1.isFocusable = showBackArrow
         binding.buttonBack1.setOnClickListener {
             navigateBackFromUi()
         }
@@ -218,14 +249,19 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
             onRelatedVideoClick = { model -> onRelatedVideoClicked(model) },
             onDescriptionClick = { desc -> showDescriptionDialog(desc) },
             onBackFocus = {
-                val before = binding.root.findFocus()
-                val result = binding.buttonBack1.requestFocus()
-                AppLog.d(TAG, "onBackFocus request: before=${describeFocusView(before)} result=$result after=${describeFocusView(binding.root.findFocus())}")
-                result
+                if (!binding.buttonBack1.isShown) {
+                    false
+                } else {
+                    val before = binding.root.findFocus()
+                    val result = binding.buttonBack1.requestFocus()
+                    AppLog.d(TAG, "onBackFocus request: before=${describeFocusView(before)} result=$result after=${describeFocusView(binding.root.findFocus())}")
+                    result
+                }
             },
             onFollowClick = { toggleFollow() },
             onTripleAction = { tripleAction() },
-            onCommentClick = { openComments() }
+            onCommentClick = { openComments() },
+            onCoverLoaded = { bitmap -> applyAmbientBackdrop(bitmap) }
         )
 
         binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())

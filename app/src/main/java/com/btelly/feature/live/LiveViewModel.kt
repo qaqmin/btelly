@@ -45,7 +45,7 @@ class LiveViewModel(
                         id = 0,
                         name = "推荐"
                     )
-                    _categories.value = listOf(recommendCategory) + areaList
+                    _categories.value = listOf(recommendCategory) + LiveCategoryFilter.filterLiveCategories(areaList)
                     lastLoadedAt = System.currentTimeMillis()
                 },
                 onFailure = { exception ->

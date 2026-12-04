@@ -216,13 +216,17 @@ class LivePlayerViewModel(
         mapped.firstOrNull()?.let { _playUrl.value = it.url }
     }
 
-    fun switchQuality(qn: Int) {
+    fun switchQuality(qn: Int, autoDowngradeReason: String? = null) {
         if (currentRoomId > 0) {
             viewModelScope.launch {
                 repository.getLivePlayInfo(currentRoomId, qn).fold(
                     onSuccess = { data ->
-                        _selectedQuality.value = _qualities.value.firstOrNull { it.qn == qn }
+                        val matched = _qualities.value.firstOrNull { it.qn == qn }
+                        _selectedQuality.value = matched
+                        _playUrl.value = null
                         applyLines(data.durl)
+                        val desc = matched?.desc ?: "qn=$qn"
+                        _refreshEvent.trySend(autoDowngradeReason ?: "已切换画质：$desc")
                     },
                     onFailure = { e ->
                         _error.value = e.message ?: "切换画质失败"

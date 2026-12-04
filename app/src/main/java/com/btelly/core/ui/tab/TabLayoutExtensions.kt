@@ -51,6 +51,10 @@ fun TabLayout.enableTouchNavigation(
                                 keepSelectedTabFocused(tabStrip, index, viewPager)
                                 true
                             }
+                            KeyEvent.KEYCODE_DPAD_UP -> {
+                                val host = context as? com.btelly.ui.activity.MainActivity
+                                host?.focusLeftFunctionArea(tabView) == true
+                            }
                             KeyEvent.KEYCODE_DPAD_DOWN -> {
                                 val result = if (onNavigateDown != null) {
                                     onNavigateDown.invoke()
@@ -121,6 +125,10 @@ fun TabLayout.enableTouchNavigation(
                                     getTabAt(index)?.select()
                                 }
                                 true
+                            }
+                            KeyEvent.KEYCODE_DPAD_UP -> {
+                                val host = context as? com.btelly.ui.activity.MainActivity
+                                host?.focusLeftFunctionArea(tabView) == true
                             }
                             KeyEvent.KEYCODE_DPAD_DOWN -> {
                                 val result = if (onNavigateDown != null) {

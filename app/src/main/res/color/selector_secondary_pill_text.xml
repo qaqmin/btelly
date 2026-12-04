@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI 2.0 次级胶囊文字与图标颜色选择器：聚焦态自动切换为 tvAccentOn，7 套深浅皮肤全兼容。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:color="?attr/tvAccentOn" />
+    <item android:state_focused="true" android:color="?attr/tvAccentOn" />
+    <item android:color="?attr/tvTextPrimary" />
+</selector>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v4.0 首页影院 Hero 聚焦大横幅底座：大圆角黑曜石玻璃 + 精致亮边 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/tvSurfaceRaised" />
+    <corners android:radius="18dp" />
+    <stroke
+        android:width="1dp"
+        android:color="?attr/tvDivider" />
+</shape>

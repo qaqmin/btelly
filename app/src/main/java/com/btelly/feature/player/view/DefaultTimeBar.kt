@@ -282,17 +282,18 @@ class DefaultTimeBar @JvmOverloads constructor(
             return
         }
 
+        val activeBarHeight = if (isFocused || scrubbing) (barHeight * 2).coerceAtLeast(barHeight + 4) else barHeight
         val barTop: Int
         val barBottom: Int
         when (barGravity) {
             1 -> {
                 barBottom = height - paddingBottom
-                barTop = barBottom - barHeight
+                barTop = barBottom - activeBarHeight
             }
             else -> {
                 val barCenterY = height / 2
-                barTop = barCenterY - barHeight / 2
-                barBottom = barTop + barHeight
+                barTop = barCenterY - activeBarHeight / 2
+                barBottom = barTop + activeBarHeight
             }
         }
 
@@ -375,6 +376,8 @@ class DefaultTimeBar @JvmOverloads constructor(
         if (scrubbing && !gainFocus) {
             stopScrubbing(false)
         }
+        requestLayout()
+        invalidate()
         if (gainFocus && !scrubbing && scrubberFocusPeakSize > scrubberDraggedSize) {
             val peakScale = scrubberFocusPeakSize.toFloat() / scrubberDraggedSize
             scrubberAnimator.cancel()

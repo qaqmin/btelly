@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI 2.0 视频标签轻量胶囊：低于主互动按钮视觉权重，聚焦态呈现柔和强调描边。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/tvAccentDim" />
+            <corners android:radius="@dimen/radius_xl" />
+            <stroke android:width="1.5dp" android:color="?attr/tvAccent" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/tvAccentDim" />
+            <corners android:radius="@dimen/radius_xl" />
+            <stroke android:width="1.5dp" android:color="?attr/tvAccent" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/tvSurfaceRaised" />
+            <corners android:radius="@dimen/radius_xl" />
+            <stroke android:width="1dp" android:color="?attr/tvDivider" />
+        </shape>
+    </item>
+</selector>

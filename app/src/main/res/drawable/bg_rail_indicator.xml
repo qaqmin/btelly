@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI 2.0 导航轨激活项圆角指示条。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/tvAccent" />
+    <corners android:radius="2dp" />
+</shape>

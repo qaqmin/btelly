@@ -69,14 +69,7 @@ class LiveRepository(
                 }
         }
         return recommendMutex.withLock {
-            if (forceRefresh) {
-                cachedRecommend
-                    ?.takeIf { System.currentTimeMillis() - it.ts < FRESH_REQUEST_COALESCE_MS }
-                    ?.let {
-                        AppLog.d("LivePerf", "LiveRepository.getLiveRecommend: 最新请求合并命中 age=${System.currentTimeMillis() - it.ts}ms")
-                        return@withLock Result.success(it.data)
-                    }
-            }
+            // 用户主动强制刷新（点推荐/下拉）直接旁路内存合并缓存，保证开关播状态实时同步
             if (!forceRefresh) {
                 cachedRecommend
                     ?.takeIf { System.currentTimeMillis() - it.ts < RECOMMEND_CACHE_TTL_MS }

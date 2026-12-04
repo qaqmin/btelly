@@ -1,31 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 首页 tab chip：选中=强调容器，焦点=弹层表面+强调描边 -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="@android:integer/config_shortAnimTime">
+<!-- v4.0 高对比影院悬浮胶囊标签（首页/分区/直播/我的共用）：
+     聚焦态 = 高亮实心主题色 + 2dp 亮白描边，3米外一眼可辨；
+     选中态 = 抬升胶囊 + 主题色细边；常态 = 透明。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/tvAccent" />
+            <corners android:radius="20dp" />
+            <stroke android:width="2dp" android:color="#F2FFFFFF" />
+        </shape>
+    </item>
     <item android:state_focused="true">
-        <shape>
-            <solid android:color="?attr/tvSurfaceOverlay" />
-            <stroke
-                android:width="1.5dp"
-                android:color="?attr/tvAccent" />
-            <corners android:radius="@dimen/radius_xl" />
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/tvAccent" />
+            <corners android:radius="20dp" />
+            <stroke android:width="2dp" android:color="#F2FFFFFF" />
         </shape>
     </item>
     <item android:state_selected="true">
-        <shape>
-            <solid android:color="?attr/tvAccentDim" />
-            <corners android:radius="@dimen/radius_xl" />
-        </shape>
-    </item>
-    <item android:state_pressed="true">
-        <shape>
+        <shape android:shape="rectangle">
             <solid android:color="?attr/tvSurfaceOverlay" />
-            <corners android:radius="@dimen/radius_xl" />
+            <corners android:radius="20dp" />
+            <stroke android:width="1.5dp" android:color="?attr/tvAccent" />
         </shape>
     </item>
     <item>
-        <shape>
+        <shape android:shape="rectangle">
             <solid android:color="@android:color/transparent" />
-            <corners android:radius="@dimen/radius_xl" />
+            <corners android:radius="20dp" />
         </shape>
     </item>
 </selector>

@@ -68,6 +68,10 @@ class LivePlayerFragment : Fragment() {
     private var player: Player? = null
     private var roomId: Long = 0L
     private var retryCount = 0
+    private var droppedFrameWindowStartMs = 0L
+    private var droppedFrameWindowCount = 0
+    private var consecutiveOverloadWindows = 0
+    private var autoDowngradedForRoom = false
     private var isRetrying = false
     private var lockedFallbackEngine: LiveEngineTarget? = null
 
@@ -257,6 +261,15 @@ class LivePlayerFragment : Fragment() {
             // ExoPlayer 与 IjkPlayerEngine 均实现 Player 接口，必须统一注册监听，
             // 否则 Ijk 看门狗超时与解码报错无法触发上层自动切线/跨核降级重试链。
             it.addListener(playerListener)
+            (it as? androidx.media3.exoplayer.ExoPlayer)?.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                override fun onDroppedVideoFrames(
+                    eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                    droppedFrames: Int,
+                    elapsedMs: Long
+                ) {
+                    onLiveDroppedVideoFrames(droppedFrames)
+                }
+            })
         }
         binding.playerView.setPlayer(player)
         binding.playerView.setControllerAutoShow(true)
@@ -312,6 +325,9 @@ class LivePlayerFragment : Fragment() {
             override fun onLiveQualityChange(qn: Int) {
                 lockedFallbackEngine = null
                 retryCount = 0
+                droppedFrameWindowCount = 0
+                consecutiveOverloadWindows = 0
+                autoDowngradedForRoom = true
                 viewModel.switchQuality(qn)
             }
 
@@ -516,6 +532,43 @@ class LivePlayerFragment : Fragment() {
         player?.playWhenReady = false
         binding.playerView.pauseDanmaku()
         syncPlaybackEnvironment()
+    }
+
+    private fun onLiveDroppedVideoFrames(droppedFrames: Int) {
+        if (autoDowngradedForRoom || !isAdded || view == null) return
+        val compatMode = com.btelly.feature.player.settings.PlayerSettingsStore.load(requireContext()).hardwareCompatMode
+        val hwProfile = com.btelly.core.common.media.DeviceHardwareProfile.resolve(compatMode)
+        if (!hwProfile.preferIjkForAvcOriginLive) return
+        val currentQn = viewModel.selectedQuality.value?.qn ?: 0
+        if (currentQn < ORIGIN_QUALITY_QN) return
+
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (droppedFrameWindowStartMs == 0L || now - droppedFrameWindowStartMs > 4_000L) {
+            if (droppedFrameWindowCount >= 24) {
+                consecutiveOverloadWindows++
+            } else {
+                consecutiveOverloadWindows = 0
+            }
+            droppedFrameWindowStartMs = now
+            droppedFrameWindowCount = droppedFrames
+        } else {
+            droppedFrameWindowCount += droppedFrames
+        }
+
+        if (consecutiveOverloadWindows >= 2 || droppedFrameWindowCount >= 45) {
+            val fallback = viewModel.qualities.value
+                .filter { it.qn in 1 until currentQn }
+                .maxByOrNull { it.qn }
+                ?: return
+            autoDowngradedForRoom = true
+            consecutiveOverloadWindows = 0
+            droppedFrameWindowCount = 0
+            AppLog.w(TAG, "Weak-board VPU overload on qn=$currentQn, auto-downgrading to qn=${fallback.qn} (${fallback.desc})")
+            viewModel.switchQuality(
+                fallback.qn,
+                autoDowngradeReason = "原画超出设备硬解上限，已自动切换至${fallback.desc}"
+            )
+        }
     }
 
     override fun onDestroyView() {

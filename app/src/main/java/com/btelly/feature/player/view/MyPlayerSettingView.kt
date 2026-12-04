@@ -363,6 +363,8 @@ class MyPlayerSettingView @JvmOverloads constructor(
         refreshCurrentMenu()
     }
 
+    fun hasLiveQualities(): Boolean = panelState.liveQualities.isNotEmpty()
+
     fun showLiveQualityMenu() {
         if (panelState.liveQualities.isEmpty()) return
         if (!isShowing()) {

@@ -3,13 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:layout_margin="4dp"
     android:background="@drawable/cell_background"
     android:clickable="true"
     android:focusable="true"
-    android:paddingStart="@dimen/px30"
-    android:paddingTop="@dimen/px10"
-    android:paddingEnd="@dimen/px30"
-    android:paddingBottom="@dimen/px10">
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="10dp">
 
     <com.btelly.core.ui.image.AvatarBadgeView
         android:id="@+id/image_view"

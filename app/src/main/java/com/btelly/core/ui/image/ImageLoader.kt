@@ -300,7 +300,8 @@ object ImageLoader {
         error: Int = R.drawable.default_video,
         priority: Priority = Priority.VISIBLE_HIGH,
         deferUntilPreDraw: Boolean = false,
-        onPortraitDetected: ((Boolean) -> Unit)? = null
+        onPortraitDetected: ((Boolean) -> Unit)? = null,
+        onBitmapLoaded: ((Bitmap) -> Unit)? = null
     ) {
         val optimizedUrl = buildOptimizedVideoCoverUrl(url)
         val normalizedUrl = normalizeUrl(url)
@@ -309,9 +310,8 @@ object ImageLoader {
             priority = priority,
             deferUntilPreDraw = deferUntilPreDraw,
             onSuccess = { bmp ->
-                if (onPortraitDetected != null) {
-                    onPortraitDetected(bmp.height > bmp.width)
-                }
+                onPortraitDetected?.invoke(bmp.height > bmp.width)
+                onBitmapLoaded?.invoke(bmp)
             }
         )
     }

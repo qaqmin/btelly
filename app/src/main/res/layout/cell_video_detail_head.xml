@@ -12,8 +12,8 @@
         android:layout_marginTop="@dimen/px30"
         app:cardBackgroundColor="@android:color/transparent"
         app:cardCornerRadius="@dimen/px15"
-        app:cardForegroundColor="@android:color/transparent"
         app:cardElevation="0dp"
+        app:cardForegroundColor="@android:color/transparent"
         app:enforceMaterialTheme="false"
         app:layout_constraintDimensionRatio="h,16:9"
         app:layout_constraintStart_toStartOf="parent"
@@ -32,7 +32,7 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#80000000" />
+            android:background="#66000000" />
 
         <View
             android:id="@+id/view_play_ring"
@@ -64,22 +64,24 @@
         app:layout_constraintStart_toStartOf="@+id/card_cover"
         app:layout_constraintTop_toTopOf="@+id/card_cover" />
 
+    <!-- UI 2.0 互动主操作组（点赞/投币/收藏/评论）：独立于右侧标签区，视觉层级清晰 -->
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/button_like"
         android:layout_width="@dimen/px80"
         android:layout_height="@dimen/px80"
         android:layout_marginTop="@dimen/px25"
-        android:background="@drawable/button_common"
+        android:background="@drawable/button_action_circle"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusLeft="@id/button_back_1"
+        android:nextFocusRight="@+id/button_coin"
         android:nextFocusUp="@+id/button_play"
         android:padding="@dimen/px20"
-        app:layout_constraintTop_toBottomOf="@+id/card_cover"
         app:layout_constraintEnd_toStartOf="@+id/button_coin"
         app:layout_constraintHorizontal_bias="0"
         app:layout_constraintHorizontal_chainStyle="packed"
         app:layout_constraintStart_toStartOf="@+id/card_cover"
+        app:layout_constraintTop_toBottomOf="@+id/card_cover"
         app:srcCompat="@drawable/ic_like"
         app:tint="?attr/tvTextPrimary" />
 
@@ -88,15 +90,16 @@
         android:layout_width="@dimen/px80"
         android:layout_height="@dimen/px80"
         android:layout_marginStart="@dimen/px20"
-        android:background="@drawable/button_common"
+        android:background="@drawable/button_action_circle"
         android:clickable="true"
         android:focusable="true"
-        android:nextFocusLeft="@id/button_back_1"
+        android:nextFocusLeft="@+id/button_like"
+        android:nextFocusRight="@+id/button_favorite"
         android:nextFocusUp="@+id/button_play"
         android:padding="@dimen/px20"
-        app:layout_constraintTop_toTopOf="@+id/button_like"
         app:layout_constraintEnd_toStartOf="@+id/button_favorite"
         app:layout_constraintStart_toEndOf="@+id/button_like"
+        app:layout_constraintTop_toTopOf="@+id/button_like"
         app:srcCompat="@drawable/ic_coin"
         app:tint="?attr/tvTextPrimary" />
 
@@ -105,35 +108,35 @@
         android:layout_width="@dimen/px80"
         android:layout_height="@dimen/px80"
         android:layout_marginStart="@dimen/px20"
-        android:background="@drawable/button_common"
+        android:background="@drawable/button_action_circle"
         android:clickable="true"
         android:focusable="true"
-        android:nextFocusLeft="@id/button_back_1"
+        android:nextFocusLeft="@+id/button_coin"
+        android:nextFocusRight="@+id/button_comment"
         android:nextFocusUp="@+id/button_play"
         android:padding="@dimen/px20"
-        app:layout_constraintTop_toTopOf="@+id/button_like"
-        app:layout_constraintEnd_toEndOf="@+id/card_cover"
+        app:layout_constraintEnd_toStartOf="@+id/button_comment"
         app:layout_constraintStart_toEndOf="@+id/button_coin"
+        app:layout_constraintTop_toTopOf="@+id/button_like"
         app:srcCompat="@drawable/ic_favorite"
         app:tint="?attr/tvTextPrimary" />
 
-    <!-- 评论入口。放在收藏右边：点赞/投币/收藏/评论 是同一组"互动"操作，
-         语义上连贯；评论需要单独一页，所以是可聚焦的按钮而不是 chip。 -->
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/button_comment"
         android:layout_width="@dimen/px80"
         android:layout_height="@dimen/px80"
         android:layout_marginStart="@dimen/px20"
-        android:background="@drawable/button_common"
+        android:background="@drawable/button_action_circle"
         android:clickable="true"
+        android:contentDescription="@string/comment_title"
         android:focusable="true"
-        android:nextFocusLeft="@id/button_favorite"
+        android:nextFocusLeft="@+id/button_favorite"
+        android:nextFocusRight="@+id/view_flex_layout"
         android:nextFocusUp="@+id/button_play"
         android:padding="@dimen/px20"
-        android:contentDescription="@string/comment_title"
-        app:layout_constraintTop_toTopOf="@+id/button_like"
         app:layout_constraintEnd_toEndOf="@+id/card_cover"
         app:layout_constraintStart_toEndOf="@+id/button_favorite"
+        app:layout_constraintTop_toTopOf="@+id/button_like"
         app:srcCompat="@drawable/ic_comment"
         app:tint="?attr/tvTextPrimary" />
 
@@ -202,7 +205,7 @@
         android:id="@+id/button_follow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="@drawable/button_accent_outline"
+        android:background="@drawable/button_secondary_pill"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center_vertical"
@@ -221,16 +224,18 @@
             android:id="@+id/icon_follow"
             android:layout_width="@dimen/px30"
             android:layout_height="@dimen/px30"
+            android:duplicateParentState="true"
             app:srcCompat="@drawable/ic_plus"
-            app:tint="?attr/tvAccentOn" />
+            app:tint="@color/selector_secondary_pill_text" />
 
         <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/text_follow"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/px8"
+            android:duplicateParentState="true"
             android:text="@string/follow"
-            android:textColor="?attr/tvAccentOn"
+            android:textColor="@color/selector_secondary_pill_text"
             android:textSize="@dimen/text_body" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -241,7 +246,7 @@
         android:layout_marginStart="@dimen/px50"
         android:layout_marginTop="@dimen/px15"
         android:layout_marginEnd="@dimen/px100"
-        android:lineSpacingMultiplier="1.1"
+        android:lineSpacingMultiplier="1.15"
         android:text="标题标题标题标题标题标题标题标题标题"
         android:textColor="?attr/tvTextPrimary"
         android:textSize="@dimen/text_display"
@@ -255,7 +260,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px15"
-        android:lineSpacingMultiplier="1.1"
+        android:lineSpacingMultiplier="1.15"
         android:text="标题标题标题标题标题标题标题标题标题"
         android:textColor="?attr/tvTextSecondary"
         android:textSize="@dimen/text_body"
@@ -291,7 +296,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/px15"
-            android:background="@drawable/button_accent_outline"
+            android:background="@drawable/button_secondary_pill"
             android:clickable="true"
             android:focusable="true"
             android:paddingStart="@dimen/px20"
@@ -299,25 +304,24 @@
             android:paddingEnd="@dimen/px20"
             android:paddingBottom="@dimen/px10"
             android:text="@string/detail"
-            android:textColor="?attr/tvAccentOn"
+            android:textColor="@color/selector_secondary_pill_text"
             android:textSize="@dimen/text_body"
             android:visibility="gone" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
+    <!-- UI 2.0 视频标签区：对齐右侧信息列，与左侧四个互动主按钮彻底分层 -->
     <com.google.android.flexbox.FlexboxLayout
         android:id="@+id/view_flex_layout"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px30"
+        android:layout_marginTop="@dimen/space_16"
         android:descendantFocusability="afterDescendants"
         android:focusable="true"
-        android:nextFocusLeft="@+id/button_play"
-        android:paddingEnd="@dimen/px20"
-        android:paddingBottom="@dimen/px10"
+        android:nextFocusLeft="@+id/button_comment"
+        android:paddingBottom="@dimen/space_8"
         app:alignItems="center"
         app:flexWrap="wrap"
-        app:layout_constraintBottom_toBottomOf="@+id/button_like"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/button_favorite"
-        app:layout_constraintTop_toTopOf="@+id/button_like" />
+        app:layout_constraintEnd_toEndOf="@+id/text_title"
+        app:layout_constraintStart_toStartOf="@+id/text_title"
+        app:layout_constraintTop_toBottomOf="@+id/layout_desc_row" />
 </androidx.constraintlayout.widget.ConstraintLayout>

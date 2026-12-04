@@ -122,6 +122,7 @@ class LiveFragment : BaseFragment<FragmentLiveBinding>(), MainTabFocusTarget {
                         categories.clear()
                         categories.addAll(list)
                         adapter.setCategories(categories)
+                        tabLayout.applyChipTabStyle()
                         tabLayout.enableTouchNavigation(
                             viewPager = viewPager,
                             onNavigateDown = ::focusCurrentPagePrimaryContent,

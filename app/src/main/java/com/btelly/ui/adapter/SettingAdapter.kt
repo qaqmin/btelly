@@ -13,7 +13,8 @@ import com.btelly.model.SettingModel
 import com.btelly.model.SettingType
 
 class SettingAdapter(
-    private val onItemClick: ((position: Int, item: SettingModel) -> Unit)? = null
+    private val onItemClick: ((position: Int, item: SettingModel) -> Unit)? = null,
+    private val onItemFocused: ((position: Int, item: SettingModel) -> Unit)? = null
 ) : ListAdapter<SettingModel, SettingAdapter.SettingViewHolder>(DIFF_CALLBACK) {
 
     private var focusedPosition = RecyclerView.NO_POSITION
@@ -83,6 +84,9 @@ class SettingAdapter(
                 val position = bindingAdapterPosition
                 if (position == RecyclerView.NO_POSITION) {
                     return@setOnFocusChangeListener
+                }
+                if (hasFocus && position in currentList.indices) {
+                    onItemFocused?.invoke(position, currentList[position])
                 }
                 // 焦点回调可能发生在 RecyclerView 布局/滚动中（fling 回收 View 时 clearFocus
                 // 触发），同步 notifyItemChanged 会抛 IllegalStateException，必须 post 到下一帧。

@@ -251,6 +251,26 @@ class MyPlayerControlView @JvmOverloads constructor(
             buttonClose,
             timeBar
         )
+        val controlHintView: TextView? = findViewById(R.id.text_control_hint)
+        val basicControls: ViewGroup? = findViewById(R.id.exo_basic_controls)
+        if (controlHintView != null && basicControls != null) {
+            for (i in 0 until basicControls.childCount) {
+                val child = basicControls.getChildAt(i)
+                val prevListener = child.onFocusChangeListener
+                child.setOnFocusChangeListener { v, hasFocus ->
+                    prevListener?.onFocusChange(v, hasFocus)
+                    if (hasFocus) {
+                        val desc = v.contentDescription?.toString().orEmpty()
+                        if (desc.isNotBlank()) {
+                            controlHintView.text = desc
+                            controlHintView.visibility = View.VISIBLE
+                        }
+                    } else if (basicControls.findFocus() == null) {
+                        controlHintView.visibility = View.INVISIBLE
+                    }
+                }
+            }
+        }
         timeBar.setKeyCountIncrement(60)
         updateButtonEnabled(buttonPrevious, previousButtonEnabled)
         updateButtonEnabled(buttonNext, nextButtonEnabled)
