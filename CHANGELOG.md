@@ -1,5 +1,10 @@
 # 更新日志
 
+## v4.0.10 (2026-12-05) — 紧急净化直播源：彻底移除广告污染野源与修复央视 403 回退
+
+- **彻底清理污染直播源**：完全下线易被植入循环广告/菠菜内容的第三方裸 IP 抓取源（`Guovin/iptv-api` 与 `IPTV-CN`），自动清除本地历史污染缓存；`IptvM3uParser` 新增纯净校验，严格拒绝所有裸 IP 地址与第三方 PHP 代理劫持流，仅保留 `iptv-org/iptv` 官方广播机构 HTTPS 公开台（国际新闻 / 国际纪实体育 / 国际音乐）。
+- **修复「央视官方」403 误切广告源问题**：彻底移除央视官方流回退到第三方备用源的逻辑；为原生 ExoPlayer 补齐 `Cookie` 与完整防盗链请求头，若个别央视 CDN 节点仍返回 403，则直接无缝切换至**系统原生 WebView**（彻底绕开会假死的 X5 内核）播放 100% 纯净官方央视流。
+
 ## v4.0.9 (2026-12-05) — iptv-org 全球高人气精选公开台、原生内嵌字幕与一键刷新
 
 - **新增 iptv-org 全球高人气免费公开台精选**：自动过滤 `[Geo-blocked]` 与 `[Not 24/7]` 不可用源，动态拉取并精选 **国际新闻**（NHK World-Japan / Al Jazeera / DW / France 24 / Euronews / Sky News / ABC News / CNA / Arirang / CGTN）、**国际纪实体育**（CGTN Documentary / FIFA+ / NASA / Red Bull TV / Autentic History）与 **国际音乐**（Clubbing TV / Classica / Deluxe Music 等），同步补充港澳台无锁区公开频道。

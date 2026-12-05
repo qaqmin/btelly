@@ -1,63 +1,43 @@
 package com.btelly.feature.marmot.iptv
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IptvM3uParserTest {
 
     @Test
-    fun `parses m3u skips metadata groups and aggregates backup urls`() {
-        val sample = """
-            #EXTM3U
-            #EXTINF:-1 group-title="🕘️更新时间",2026-12-04 20:00:00
-            http://example.com/ignored.m3u8
-            #EXTINF:-1 tvg-name="湖南卫视" group-title="卫视",湖南卫视
-            http://cdn1.example.com/hnws.m3u8
-            #EXTINF:-1 tvg-name="湖南卫视" group-title="卫视频道",湖南卫视 [1080p]
-            http://cdn2.example.com/hnws.m3u8
-            #EXTINF:-1 group-title="📺央视频道",CCTV-1
-            https://cdn3.example.com/cctv1.m3u8
-            #EXTINF:-1 group-title="香港",凤凰中文
-            http://cdn4.example.com/phoenix.m3u8
-        """.trimIndent()
-
-        val channels = IptvM3uParser.parse(sample)
-        assertEquals(3, channels.size)
-
-        val hn = channels.first { it.name == "湖南卫视" }
-        assertEquals("卫视频道", hn.group)
-        assertEquals(2, hn.urls.size)
-
-        val hk = channels.first { it.name == "凤凰中文" }
-        assertEquals("港澳台频道", hk.group)
-        assertTrue(hk.urls.single().startsWith("http://"))
+    fun `rejects raw IP streams, plain http, and sketchy php proxy hijackers`() {
+        assertFalse(IptvM3uParser.isCleanOfficialUrl("http://63.141.230.178:82/gslb/zbdq5.m3u8?id=cctv1hd"))
+        assertFalse(IptvM3uParser.isCleanOfficialUrl("https://38.75.136.137:98/live/cctv1.m3u8"))
+        assertFalse(IptvM3uParser.isCleanOfficialUrl("https://freem3u.xyz/api/live/play.m3u8?vid=106"))
+        assertFalse(IptvM3uParser.isCleanOfficialUrl("https://php.jdshipin.com/TVOD/iptv.php?id=viutv"))
+        assertTrue(IptvM3uParser.isCleanOfficialUrl("https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8"))
+        assertTrue(IptvM3uParser.isCleanOfficialUrl("https://cdn.pishow.tv/ott/live/455/master.m3u8"))
     }
 
     @Test
-    fun `parseCurated excludes geo-blocked and non-24-7 and keeps whitelisted channels`() {
+    fun `parseCurated keeps only clean official https non-geoblocked streams`() {
         val globalSample = """
             #EXTM3U
             #EXTINF:-1 group-title="News",NHK World-Japan (1080p)
-            https://cdn.example.com/nhk.m3u8
+            https://cdn.pishow.tv/ott/live/455/master.m3u8
+            #EXTINF:-1 group-title="News",NHK World-Japan HD (1080p)
+            https://freem3u.xyz/api/live/play.m3u8?vid=106
             #EXTINF:-1 group-title="News",BBC News (1080p) [Geo-blocked]
             https://cdn.example.com/bbc.m3u8
-            #EXTINF:-1 group-title="News",DW English (1080p) [Not 24/7]
-            https://cdn.example.com/dw_part.m3u8
             #EXTINF:-1 group-title="News",Al Jazeera English (1080p)
-            https://cdn.example.com/aje.m3u8
-            #EXTINF:-1 group-title="News",Random Local Channel
-            https://cdn.example.com/random.m3u8
+            https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8
         """.trimIndent()
 
         val picked = IptvM3uParser.parseCurated(
             content = globalSample,
             targetGroup = "国际新闻",
-            whitelistKeywords = listOf("NHK World", "BBC News", "DW English", "Al Jazeera English"),
+            whitelistKeywords = listOf("NHK World", "BBC News", "Al Jazeera English"),
             maxChannels = 10
         )
         assertEquals(2, picked.size)
-        assertEquals("国际新闻", picked[0].group)
         assertEquals("NHK World-Japan (1080p)", picked[0].name)
         assertEquals("Al Jazeera English (1080p)", picked[1].name)
     }

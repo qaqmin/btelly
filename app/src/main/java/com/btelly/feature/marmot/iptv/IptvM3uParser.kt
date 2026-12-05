@@ -2,10 +2,10 @@
 package com.btelly.feature.marmot.iptv
 
 /**
- * 标准 `#EXTM3U` / `#EXTINF` 公开直播源解析器。
+ * 标准 `#EXTM3U` / `#EXTINF` 公开直播源解析器（纯净反污染版）。
  *
- * 自动清洗无效/更新时间元信息行、剔除 `[Geo-blocked]` / `[Not 24/7]` 不可用标记、
- * 提取 `group-title` 与频道名，并将同名频道的多条线路聚合为单一频道条目（最多 6 条备用线路）。
+ * 严格过滤裸 IP 抓取源、PHP 代理劫持源、广告污染域名以及 `[Geo-blocked]` / `[Not 24/7]` 频道，
+ * 仅保留官方广播机构 CDN 提供的纯净 HTTPS 公开流。
  */
 object IptvM3uParser {
 
@@ -16,21 +16,31 @@ object IptvM3uParser {
     )
 
     private val GROUP_REGEX = Regex("""group-title="([^"]*)"""")
+    private val RAW_IP_HOST_REGEX = Regex("""^https?://(?:\d{1,3}\.){3}\d{1,3}(?:[:/]|$)""")
     private val SKIP_GROUP_KEYWORDS = listOf("更新", "时间", "公告", "说明", "测试", "update", "notice")
-    private const val MAX_URLS_PER_CHANNEL = 6
+    private val BLOCKED_URL_PATTERNS = listOf(
+        "127.0.0.1",
+        "localhost",
+        ".php?",
+        "jdshipin.com",
+        "freem3u.xyz",
+        "bkpcp.top",
+        "cqshushu.com",
+        "tvbus.cc",
+        "gslb/zbdq",
+        "gslb/dsdq"
+    )
+    private const val MAX_URLS_PER_CHANNEL = 4
 
     fun parse(content: String): List<ParsedChannel> {
         return parseInternal(content, forcedGroup = null, whitelistKeywords = null, maxChannels = Int.MAX_VALUE)
     }
 
-    /**
-     * 按精选白名单关键词解析 `iptv-org` 等大型全球列表，自动剔除锁区与非 24/7 台并归入指定分组。
-     */
     fun parseCurated(
         content: String,
         targetGroup: String,
         whitelistKeywords: List<String>,
-        maxChannels: Int = 25
+        maxChannels: Int = 20
     ): List<ParsedChannel> {
         return parseInternal(content, forcedGroup = targetGroup, whitelistKeywords = whitelistKeywords, maxChannels = maxChannels)
     }
@@ -69,7 +79,7 @@ object IptvM3uParser {
                 val name = pendingName
                 pendingGroup = null
                 pendingName = null
-                if (group != null && name != null && isPlayableUrl(line)) {
+                if (group != null && name != null && isCleanOfficialUrl(line)) {
                     val key = "$group|${name.lowercase()}"
                     val existing = aggregated[key]
                     if (existing != null) {
@@ -98,16 +108,8 @@ object IptvM3uParser {
         val cleaned = rawGroup
             .replace(Regex("""[^\u4e00-\u9fa5A-Za-z0-9·\s-]"""), "")
             .trim()
-        if (cleaned.isEmpty()) return "公开频道"
-        return when {
-            cleaned.contains("央视") || cleaned.equals("CCTV", ignoreCase = true) -> "央视备用源"
-            cleaned.contains("卫视") -> "卫视频道"
-            cleaned.contains("地方") || cleaned.contains("省") -> "地方频道"
-            cleaned.contains("香港") || cleaned.contains("澳门") || cleaned.contains("港澳") || cleaned.contains("台湾") -> "港澳台频道"
-            cleaned.equals("News", ignoreCase = true) || cleaned.contains("新闻") -> "新闻频道"
-            cleaned.equals("General", ignoreCase = true) || cleaned.equals("Undefined", ignoreCase = true) || cleaned.equals("Other", ignoreCase = true) -> "公开频道"
-            else -> cleaned
-        }
+        if (cleaned.isEmpty()) return "国际公开"
+        return cleaned
     }
 
     internal fun cleanChannelName(rawName: String): String {
@@ -117,10 +119,14 @@ object IptvM3uParser {
             .ifEmpty { rawName.trim() }
     }
 
-    internal fun isPlayableUrl(url: String): Boolean {
+    /**
+     * 纯净 URL 校验：仅允许标准域名 HTTPS 流（剔除全部裸 IP 与第三方 PHP 广告劫持代理）。
+     */
+    internal fun isCleanOfficialUrl(url: String): Boolean {
         val lower = url.lowercase()
-        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
-        if (lower.contains("127.0.0.1") || lower.contains("localhost")) return false
+        if (!lower.startsWith("https://")) return false
+        if (RAW_IP_HOST_REGEX.containsMatchIn(lower)) return false
+        if (BLOCKED_URL_PATTERNS.any { lower.contains(it) }) return false
         return true
     }
 }

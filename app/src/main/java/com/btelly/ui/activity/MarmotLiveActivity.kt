@@ -16,6 +16,7 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -126,6 +127,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var currentDirectLineIndex = 0
     private var nativeSubtitleEnabled = true
     private var isRefreshingPublicSources = false
+    private var usingSystemWebFallback = false
     private var activePlayGeneration = 0
     private var sniffResolvedForGen = -1
 
@@ -137,9 +139,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     private val sniffTimeoutRunnable = Runnable {
         val vod = currentVod ?: return@Runnable
-        AppLog.w(TAG, "CCTV 官方流嗅探超时 (${vod.name})，尝试切换公开备用源")
-        stopSnifferWebView()
-        if (!tryFallbackToPublicCctv(vod)) {
+        val cid = extractCctvChannelId(vod.url)
+        if (cid != null) {
+            AppLog.w(TAG, "CCTV 原生流嗅探超时 (${vod.name})，自动切换纯净系统 WebView 播放官方页")
+            fallbackCctvToSystemWebView(cid)
+        } else {
             binding.progressBar.visibility = View.GONE
             Toast.makeText(this, "当前频道加载超时，按方向键切台或重试", Toast.LENGTH_SHORT).show()
         }
@@ -234,7 +238,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 if (vod.isDirectStream && tryNextDirectLine(vod, reason = error.errorCodeName)) {
                     return
                 }
-                if (extractCctvChannelId(vod.url) != null && tryFallbackToPublicCctv(vod)) {
+                val cctvId = extractCctvChannelId(vod.url)
+                if (cctvId != null && !vod.isDirectStream) {
+                    AppLog.w(TAG, "CCTV 原生硬解受限 (${error.errorCodeName})，切换纯净系统 WebView 播放官方流")
+                    fallbackCctvToSystemWebView(cctvId)
                     return
                 }
                 binding.progressBar.visibility = View.GONE
@@ -345,14 +352,18 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                if (usingSystemWebFallback) {
+                    return super.shouldInterceptRequest(view, request)
+                }
                 val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
                 val lower = url.lowercase()
-                // 捕获真实视频 HLS 主/子播放列表，过滤纯音频流
-                if (lower.contains(".m3u8") && !lower.contains("/audio/")) {
+                // 捕获官方视频 HLS 播放列表，过滤纯音频与广告流
+                if (lower.contains(".m3u8") && !lower.contains("/audio/") && !lower.contains("ad.")) {
                     val gen = activePlayGeneration
                     if (sniffResolvedForGen != gen) {
                         sniffResolvedForGen = gen
                         val headers = request.requestHeaders?.toMap().orEmpty()
+                        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
                         AppLog.i(TAG, "嗅探到 CCTV 官方 HLS 流: ${url.take(120)}")
                         mainHandler.post {
                             if (gen == activePlayGeneration && !isFinishing && !isDestroyed) {
@@ -361,15 +372,14 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                                 playNativeStream(
                                     streamUrl = url,
                                     referer = headers["Referer"] ?: "https://tv.cctv.com/",
-                                    origin = headers["Origin"] ?: "https://tv.cctv.com"
+                                    origin = headers["Origin"] ?: "https://tv.cctv.com",
+                                    cookie = cookie
                                 )
                             }
                         }
                     }
-                    // 返回空响应，阻止 WebView 内部继续拉流解码浪费 CPU/GPU
                     return WebResourceResponse("text/plain", "utf-8", "".byteInputStream())
                 }
-                // 阻止 WebView 内部下载 TS 分片
                 if (lower.contains(".ts") && !lower.contains(".js")) {
                     return WebResourceResponse("text/plain", "utf-8", "".byteInputStream())
                 }
@@ -479,6 +489,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val gen = ++activePlayGeneration
         sniffResolvedForGen = -1
         currentDirectLineIndex = 0
+        exitSystemWebFallback()
 
         binding.progressBar.visibility = View.VISIBLE
         showLiveName(vod.name)
@@ -499,12 +510,13 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
     }
 
-    private fun playNativeStream(streamUrl: String, referer: String?, origin: String?) {
+    private fun playNativeStream(streamUrl: String, referer: String?, origin: String?, cookie: String? = null) {
         val player = exoPlayer ?: return
         val headers = LinkedHashMap<String, String>()
         headers["User-Agent"] = WebEngine.DESKTOP_UA
         if (!referer.isNullOrBlank()) headers["Referer"] = referer
         if (!origin.isNullOrBlank()) headers["Origin"] = origin
+        if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
 
         val dataSourceFactory = OkHttpDataSource.Factory(streamHttpClient)
             .setDefaultRequestProperties(headers)
@@ -544,26 +556,38 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         return true
     }
 
-    private fun tryFallbackToPublicCctv(cctvVod: Vod): Boolean {
-        val channelId = extractCctvChannelId(cctvVod.url)?.lowercase() ?: return false
-        val num = Regex("""cctv(\d+)""").find(channelId)?.groupValues?.getOrNull(1)
-        val backupGroup = provinces.firstOrNull { it.name == "央视备用源" } ?: return false
-        val matched = backupGroup.vods.firstOrNull { cand ->
-            val n = cand.name.lowercase().replace("-", "").replace(" ", "")
-            n == channelId || (num != null && (n.startsWith("cctv$num") && (n.length == 4 + num.length || !n[4 + num.length].isDigit())))
-        } ?: return false
-        AppLog.i(TAG, "CCTV 官方源回退至公开备用源: ${matched.name} (${matched.backupUrls.size} 条线路)")
-        val fallbackVod = Vod(name = "${cctvVod.name} (备用源)", url = matched.url).apply {
-            tagIndex = cctvVod.tagIndex
-            detailIndex = cctvVod.detailIndex
-            backupUrls = matched.backupUrls.toMutableList()
-            isDirectStream = true
+    private fun exitSystemWebFallback() {
+        if (!usingSystemWebFallback) return
+        usingSystemWebFallback = false
+        binding.nativePlayerView.visibility = View.VISIBLE
+        binding.webviewWrapper.apply {
+            alpha = 0f
+            layoutParams = (layoutParams as ViewGroup.LayoutParams).apply {
+                width = 1
+                height = 1
+            }
         }
-        currentVod = fallbackVod
-        currentDirectLineIndex = 0
-        showLiveName(fallbackVod.name)
-        playNativeStream(fallbackVod.url, referer = null, origin = null)
-        return true
+    }
+
+    /**
+     * 当个别央视 CDN 节点对 ExoPlayer 返回 403/防盗链校验时，直接切到**系统原生 WebView**
+     * （绝不启用 X5 TBS，绝不回退任何第三方野源）播放官方 `tv.cctv.com` 直播页。
+     */
+    private fun fallbackCctvToSystemWebView(channelId: String) {
+        exoPlayer?.stop()
+        usingSystemWebFallback = true
+        binding.progressBar.visibility = View.GONE
+        binding.nativePlayerView.visibility = View.GONE
+        binding.webviewWrapper.apply {
+            alpha = 1f
+            layoutParams = (layoutParams as ViewGroup.LayoutParams).apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
+        }
+        val baseUrl = "https://tv.cctv.com/live/$channelId/m/#btelly-cctv-native"
+        val html = buildCctvPlayerHtml(channelId, cctvQualityProvider.current.br)
+        snifferWebView?.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
     }
 
     private fun buildCctvPlayerHtml(channelId: String, br: String): String {
@@ -576,6 +600,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             <head>
               <meta charset="utf-8">
               <title>B视机 $channelId</title>
+              <style>
+                html,body,#player{width:100%;height:100%;margin:0;padding:0;background:#000;overflow:hidden;}
+                video,canvas,object,embed,iframe{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;}
+              </style>
 $scriptTags
             </head>
             <body>

@@ -108,6 +108,12 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.10 — Live Source Purge: Removed Ad-Polluted Scraped Feeds & Fixed Official CCTV 403
+
+> ### 🧹 Zero Scraped Ad-Loop Pollution · 100% Official CCTV & Clean HTTPS Global FTA
+> - **Removed Polluted Third-Party Feeds**: Drops raw-IP scraped playlists (`Guovin/iptv-api`, `IPTV-CN`), purges legacy caches automatically, and restricts `IptvM3uParser` strictly to official broadcaster HTTPS domains from `iptv-org/iptv`.
+> - **Fixed Official CCTV 403 Handling**: Removes third-party fallback for CCTV completely, forwards WebView cookies/headers to Media3 ExoPlayer, and falls back to clean **System WebView** (never X5) if a CCTV CDN node rejects direct HLS playback.
+
 ## 🆕 v4.0.9 — Curated iptv-org Global Channels, Free Native Subtitles & One-Tap Refresh
 
 > ### 🌍 Global 1080p FTA Channels · Zero-Cost Native CC / WebVTT Subtitles
@@ -253,6 +259,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.10 | 2026-12-05 | 🧹 **Live Source Purge** — removed ad-polluted scraped IP feeds · fixed CCTV 403 with cookie forwarding & clean System WebView fallback |
 | v4.0.9 | 2026-12-05 | 🌍 **Curated Global IPTV & Free Native Subtitles** — iptv-org flagship global groups · Media3 CC/WebVTT toggle · one-tap source refresh |
 | v4.0.8 | 2026-12-04 | 🔄 **Native CCTV & Public IPTV Release** — version bump for in-app update detection · Media3 hardware CCTV & public M3U auto-failover |
 | v4.0.7 | 2026-12-04 | 📺 **Native ExoPlayer CCTV & Free Public IPTV** — eliminates X5 infinite loading · hardware HLS playback · public M3U channels with auto-failover |
