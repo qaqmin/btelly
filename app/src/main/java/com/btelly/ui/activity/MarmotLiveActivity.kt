@@ -36,6 +36,9 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -129,6 +132,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var nativeSubtitleEnabled = true
     private var isRefreshingPublicSources = false
     private var usingSystemWebFallback = false
+    private var hasVideoFrame = false
     private var activePlayGeneration = 0
     private var sniffResolvedForGen = -1
 
@@ -147,6 +151,13 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         } else {
             binding.progressBar.visibility = View.GONE
             Toast.makeText(this, "当前频道加载超时，按方向键切台或重试", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val noVideoWatchdogRunnable = Runnable {
+        val vod = currentVod ?: return@Runnable
+        if (!hasVideoFrame && vod.isDirectStream && tryNextDirectLine(vod, reason = "仅有声音无画面")) {
+            return@Runnable
         }
     }
 
@@ -193,7 +204,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             )
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setLoadControl(loadControl)
             .build()
 
@@ -203,16 +216,23 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     Player.STATE_BUFFERING -> {
                         binding.progressBar.visibility = View.VISIBLE
                         mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                         mainHandler.postDelayed(bufferTimeoutRunnable, BUFFER_TIMEOUT_MS)
                     }
                     Player.STATE_READY -> {
                         mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                         binding.progressBar.visibility = View.GONE
                         hideVideoCover()
-                        AppLog.i(TAG, "ExoPlayer STATE_READY: ${currentVod?.name}")
+                        if (!hasVideoFrame) {
+                            mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+                            mainHandler.postDelayed(noVideoWatchdogRunnable, 6_000L)
+                        }
+                        AppLog.i(TAG, "ExoPlayer STATE_READY: ${currentVod?.name} hasVideo=$hasVideoFrame")
                     }
                     Player.STATE_ENDED -> {
                         mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                         val vod = currentVod ?: return
                         if (vod.isDirectStream) {
                             tryNextDirectLine(vod, reason = "流已结束")
@@ -220,12 +240,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     }
                     Player.STATE_IDLE -> {
                         mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                     }
                 }
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
+                    hasVideoFrame = true
+                    mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                     binding.progressBar.visibility = View.GONE
                     hideVideoCover()
                     AppLog.i(TAG, "原生视频出帧: ${videoSize.width}x${videoSize.height} (${currentVod?.name})")
@@ -234,6 +257,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
             override fun onPlayerError(error: PlaybackException) {
                 mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                 AppLog.e(TAG, "ExoPlayer 播放异常: ${error.errorCodeName} / ${error.message}")
                 val vod = currentVod ?: return
                 if (vod.isDirectStream && tryNextDirectLine(vod, reason = error.errorCodeName)) {
@@ -486,6 +510,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         mainHandler.removeCallbacks(switchChannelRunnable)
         mainHandler.removeCallbacks(sniffTimeoutRunnable)
         mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
         stopSnifferWebView()
 
         val gen = ++activePlayGeneration
@@ -525,9 +550,17 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
         val lower = streamUrl.lowercase()
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
+        hasVideoFrame = false
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+        val hlsExtractorFactory = DefaultHlsExtractorFactory(
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+            true
+        )
         val mediaSource = if (lower.contains(".m3u8") || lower.contains("hls")) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             HlsMediaSource.Factory(dataSourceFactory)
+                .setExtractorFactory(hlsExtractorFactory)
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(mediaItemBuilder.build())
         } else {
@@ -536,6 +569,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
 
         mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
         mainHandler.postDelayed(bufferTimeoutRunnable, BUFFER_TIMEOUT_MS)
         binding.progressBar.visibility = View.VISIBLE
 
@@ -927,6 +961,7 @@ $scriptTags
         mainHandler.removeCallbacks(switchChannelRunnable)
         mainHandler.removeCallbacks(sniffTimeoutRunnable)
         mainHandler.removeCallbacks(bufferTimeoutRunnable)
+        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
         mainHandler.removeCallbacks(teenModeTicker)
         stopSnifferWebView()
         snifferWebView?.destroy()

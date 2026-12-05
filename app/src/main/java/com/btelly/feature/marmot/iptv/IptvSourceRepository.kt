@@ -11,29 +11,35 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * 公开免费 IPTV 直播源仓库（v4.0.11 恢复国内纯净直连源 + 国际精选公开台）。
- *
- * - 国内主源：`IPTV-CN`（中国移动 OTT / 广电直连流，含央视、卫视、少儿动画、地方与港澳，国内秒开）
- *   + `iptv-org` 中国区纯净流（彻底屏蔽 Guovin 广告污染野源）。
- * - 国际精选：`iptv-org/iptv` 官方 HTTPS 广播机构流（国际新闻 / 国际纪实体育 / 国际音乐）。
+ * 公开免费 IPTV 直播源仓库（v4.0.12：恢复 v4.0.8 全量动画/电影/卫视/港澳台公开源 + 精准屏蔽央视广告劫持 IP + iptv-org 全球精选）。
  */
 object IptvSourceRepository {
 
     private const val TAG = "IptvSourceRepository"
-    private const val CACHE_FILE_DOMESTIC = "btelly_clean_domestic_v4.m3u"
-    private const val CACHE_FILE_GLOBAL = "btelly_clean_global_v4.m3u"
+    private const val CACHE_FILE_DOMESTIC = "btelly_v412_domestic.m3u"
+    private const val CACHE_FILE_GLOBAL = "btelly_v412_global.m3u"
     private val LEGACY_CACHES = listOf(
         "btelly_public_iptv_cache.m3u",
         "btelly_public_iptv_cache_v2.m3u",
         "btelly_global_iptv_cache_v1.json",
-        "btelly_clean_iptv_org_v3.m3u"
+        "btelly_clean_iptv_org_v3.m3u",
+        "btelly_clean_domestic_v4.m3u",
+        "btelly_clean_global_v4.m3u"
     )
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
 
-    /** 国内纯净直连源（彻底不含 Guovin 广告污染源）。 */
-    private val DOMESTIC_CLEAN_SOURCES: List<Pair<String, String>> = listOf(
-        "IPTV-CN" to "https://iptv-cn.github.io/IPTV/index.m3u",
-        "iptv-org CN" to "https://iptv-org.github.io/iptv/countries/cn.m3u"
+    /** 恢复 v4.0.8 完整国内公开源（Guovin 广告劫持 IP 已由 IptvM3uParser 精准过滤）。 */
+    private val DOMESTIC_SOURCES: List<Pair<String, List<String>>> = listOf(
+        "Guovin/iptv-api" to listOf(
+            "https://gh-proxy.com/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u",
+            "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u"
+        ),
+        "IPTV-CN" to listOf(
+            "https://iptv-cn.github.io/IPTV/index.m3u"
+        ),
+        "iptv-org CN" to listOf(
+            "https://iptv-org.github.io/iptv/countries/cn.m3u"
+        )
     )
 
     private data class CuratedSource(
@@ -87,15 +93,18 @@ object IptvSourceRepository {
     )
 
     private val GROUP_ORDER = listOf(
-        "央视直连",
         "卫视频道",
-        "少儿动画",
-        "港澳频道",
+        "动画频道",
+        "电影频道",
+        "经典剧场",
+        "体育频道",
+        "港澳台频道",
         "地方频道",
         "国际新闻",
         "国际纪实体育",
         "国际音乐",
-        "公开频道"
+        "公开频道",
+        "央视备用源"
     )
 
     private val client: OkHttpClient by lazy {
@@ -126,12 +135,16 @@ object IptvSourceRepository {
             cached
         } else {
             val sb = StringBuilder()
-            for ((name, url) in DOMESTIC_CLEAN_SOURCES) {
-                val body = fetchText(url)
-                if (!body.isNullOrBlank() && body.contains("#EXTINF", ignoreCase = true)) {
-                    AppLog.i(TAG, "国内纯净源 [$name] 拉取成功 (${body.length} 字符)")
-                    sb.append('\n').append(body).append('\n')
+            for ((name, urls) in DOMESTIC_SOURCES) {
+                var body: String? = null
+                for (u in urls) {
+                    body = fetchText(u)
+                    if (!body.isNullOrBlank() && body.contains("#EXTINF", ignoreCase = true)) {
+                        AppLog.i(TAG, "国内公开源 [$name] 拉取成功 (${body.length} 字符)")
+                        break
+                    }
                 }
+                if (!body.isNullOrBlank()) sb.append('\n').append(body).append('\n')
             }
             val fetched = sb.toString()
             if (fetched.isNotBlank()) {
@@ -164,7 +177,6 @@ object IptvSourceRepository {
                 maxChannels = src.maxChannels,
                 requireHttps = true
             )
-            AppLog.i(TAG, "国际精选 [${src.label}] 命中 ${picked.size} 个频道")
             pickedAll.addAll(picked)
             for (ch in picked) {
                 for (u in ch.urls) {
@@ -204,7 +216,7 @@ object IptvSourceRepository {
             val existing = groupMap[key]
             if (existing != null) {
                 for (u in ch.urls) {
-                    if (existing.backupUrls.size < 4 && !existing.backupUrls.contains(u)) {
+                    if (existing.backupUrls.size < 6 && !existing.backupUrls.contains(u)) {
                         existing.backupUrls.add(u)
                     }
                 }
@@ -222,7 +234,7 @@ object IptvSourceRepository {
         }.thenBy { it })
 
         return orderedGroups.mapNotNull { groupName ->
-            val vods = byGroup[groupName]?.values?.take(60)?.toMutableList() ?: return@mapNotNull null
+            val vods = byGroup[groupName]?.values?.take(80)?.toMutableList() ?: return@mapNotNull null
             if (vods.isEmpty()) return@mapNotNull null
             Live(tag = "iptv_$groupName", name = groupName, vods = vods)
         }

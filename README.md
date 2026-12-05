@@ -108,6 +108,12 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.12 — Restored Full Animation/Movie/Theater Groups & Fixed Audio-Only Black Screen
+
+> ### 🎬 Full v4.0.8 Channel Ecosystem + MPEG-TS Video Fix & No-Video Auto-Failover
+> - Restores **Animation**, **Movies**, **Classic Theater**, **Sports**, **Satellite**, and **HK/Macau/TW** groups from `v4.0.8` while keeping targeted blocking on ad-hijack CCTV IPs.
+> - Enables `FLAG_ALLOW_NON_IDR_KEYFRAMES`, `DefaultRenderersFactory.setEnableDecoderFallback(true)`, and a 6-second no-video watchdog that automatically switches to the next backup line if a stream plays audio without video.
+
 ## 🆕 v4.0.11 — Restored Clean Domestic Operator Streams (CCTV / Satellite / Kids Animation)
 
 > ### 📺 Fast Domestic Playback + Dedicated Kids Animation Group + Targeted Ad-Hijack Blocking
@@ -265,6 +271,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.12 | 2026-12-05 | 🎬 **Restored Animation/Movie Groups & Audio-Only Fix** — v4.0.8 groups restored · targeted ad-IP block · non-IDR TS fix & no-video auto-switch |
 | v4.0.11 | 2026-12-05 | 📺 **Restored Clean Domestic Streams & Kids Animation** — IPTV-CN domestic OTT restored · targeted ad-hijack blocklist · global iptv-org preserved |
 | v4.0.10 | 2026-12-05 | 🧹 **Live Source Purge** — removed ad-polluted scraped IP feeds · fixed CCTV 403 with cookie forwarding & clean System WebView fallback |
 | v4.0.9 | 2026-12-05 | 🌍 **Curated Global IPTV & Free Native Subtitles** — iptv-org flagship global groups · Media3 CC/WebVTT toggle · one-tap source refresh |
