@@ -24,7 +24,13 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import android.graphics.Color
+import android.graphics.Typeface
+import android.util.TypedValue
+import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -70,6 +76,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     companion object {
         private const val TAG = "MarmotLiveActivity"
         private const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
+        private const val KEY_NATIVE_SUBTITLE_ENABLED = "marmot_native_subtitle_enabled"
         private const val SNIFF_TIMEOUT_MS = 10_000L
         private const val BUFFER_TIMEOUT_MS = 12_000L
 
@@ -117,6 +124,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var isChannelMenuShowing = false
     private var isQualityMenuShowing = false
     private var currentDirectLineIndex = 0
+    private var nativeSubtitleEnabled = true
+    private var isRefreshingPublicSources = false
     private var activePlayGeneration = 0
     private var sniffResolvedForGen = -1
 
@@ -240,6 +249,78 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         exoPlayer = player
         binding.nativePlayerView.player = player
         binding.nativePlayerView.keepScreenOn = true
+        nativeSubtitleEnabled = appSettings.getCachedInt(KEY_NATIVE_SUBTITLE_ENABLED, 1) != 0
+        configureCinemaSubtitles()
+        applySubtitlePreference()
+    }
+
+    private fun configureCinemaSubtitles() {
+        binding.nativePlayerView.subtitleView?.apply {
+            setApplyEmbeddedStyles(false)
+            setApplyEmbeddedFontSizes(false)
+            setStyle(
+                CaptionStyleCompat(
+                    Color.WHITE,
+                    Color.argb(145, 10, 12, 18),
+                    Color.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                    Color.argb(220, 0, 0, 0),
+                    Typeface.DEFAULT_BOLD
+                )
+            )
+            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setBottomPaddingFraction(0.08f)
+        }
+    }
+
+    private fun applySubtitlePreference() {
+        val player = exoPlayer ?: return
+        val params = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !nativeSubtitleEnabled)
+            .build()
+        player.trackSelectionParameters = params
+        binding.nativePlayerView.subtitleView?.visibility =
+            if (nativeSubtitleEnabled) View.VISIBLE else View.GONE
+    }
+
+    private fun toggleNativeSubtitles() {
+        nativeSubtitleEnabled = !nativeSubtitleEnabled
+        appSettings.putIntAsync(KEY_NATIVE_SUBTITLE_ENABLED, if (nativeSubtitleEnabled) 1 else 0)
+        applySubtitlePreference()
+        val stateLabel = if (nativeSubtitleEnabled) "已开启内嵌字幕（仅对含字幕轨频道生效）" else "已关闭内嵌字幕"
+        Toast.makeText(this, stateLabel, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshPublicSourcesAsync() {
+        if (isRefreshingPublicSources) {
+            Toast.makeText(this, "正在刷新公开直播源，请稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isRefreshingPublicSources = true
+        Toast.makeText(this, "正在同步最新公开直播源（含国际精选台）…", Toast.LENGTH_SHORT).show()
+        activityScope.launch {
+            val freshGroups = withContext(Dispatchers.IO) {
+                runCatching { IptvSourceRepository.loadPublicGroups(this@MarmotLiveActivity, forceRefresh = true) }
+                    .onFailure { AppLog.w(TAG, "手动刷新公开 IPTV 源失败: ${it.message}") }
+                    .getOrDefault(emptyList())
+            }
+            isRefreshingPublicSources = false
+            if (isFinishing || isDestroyed) return@launch
+            if (freshGroups.isNotEmpty()) {
+                val officialGroups = provinces.filter { !it.tag.startsWith("iptv_") }
+                provinces.clear()
+                provinces.addAll(officialGroups)
+                provinces.addAll(freshGroups)
+                reindexProvinces()
+                val total = freshGroups.sumOf { it.vods.size }
+                Toast.makeText(this@MarmotLiveActivity, "已刷新 ${freshGroups.size} 个公开分组（共 $total 个频道）", Toast.LENGTH_SHORT).show()
+                if (isChannelMenuShowing) {
+                    groupAdapter.submitList(provinces.toList())
+                }
+            } else {
+                Toast.makeText(this@MarmotLiveActivity, "公开源暂不可达，已保留当前频道表", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     /**
@@ -607,16 +688,29 @@ $scriptTags
 
     private fun showQualityMenu() {
         val provider = resolveQualityProvider()
-        val items = provider.availableQualities()
-        if (items.isEmpty()) {
-            Toast.makeText(this, "当前频道暂无可选画质或备用线路", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val currentIdx = provider.currentQualityIndex(items)
+        val baseItems = provider.availableQualities()
+        val subItem = HzItem(
+            name = if (nativeSubtitleEnabled) "字幕：开" else "字幕：关",
+            action = "__TOGGLE_SUBTITLE__",
+            isCurrent = false,
+            level = -100
+        )
+        val refreshItem = HzItem(
+            name = "刷新公开源",
+            action = "__REFRESH_PUBLIC_SOURCES__",
+            isCurrent = false,
+            level = -101
+        )
+        val items = baseItems + listOf(subItem, refreshItem)
+        val currentIdx = if (baseItems.isNotEmpty()) provider.currentQualityIndex(baseItems) else 0
         isQualityMenuShowing = true
         binding.qualityContainer.visibility = View.VISIBLE
         binding.qualityList.adapter = QualityAdapter(items) { item ->
-            provider.switchTo(item) { AppLog.i(TAG, "切换画质/线路：${item.name}") }
+            when (item.action) {
+                "__TOGGLE_SUBTITLE__" -> toggleNativeSubtitles()
+                "__REFRESH_PUBLIC_SOURCES__" -> refreshPublicSourcesAsync()
+                else -> provider.switchTo(item) { AppLog.i(TAG, "切换画质/线路：${item.name}") }
+            }
             hideQualityMenu()
         }
         binding.qualityList.requestFocus()

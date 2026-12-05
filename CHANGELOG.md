@@ -1,5 +1,11 @@
 # 更新日志
 
+## v4.0.9 (2026-12-05) — iptv-org 全球高人气精选公开台、原生内嵌字幕与一键刷新
+
+- **新增 iptv-org 全球高人气免费公开台精选**：自动过滤 `[Geo-blocked]` 与 `[Not 24/7]` 不可用源，动态拉取并精选 **国际新闻**（NHK World-Japan / Al Jazeera / DW / France 24 / Euronews / Sky News / ABC News / CNA / Arirang / CGTN）、**国际纪实体育**（CGTN Documentary / FIFA+ / NASA / Red Bull TV / Autentic History）与 **国际音乐**（Clubbing TV / Classica / Deluxe Music 等），同步补充港澳台无锁区公开频道。
+- **免费零开销原生内嵌字幕（CEA-608/708 / WebVTT）**：为原生 Media3 播放器接入影院大屏字幕样式（半透明黑曜石底 + 柔光阴影），按遥控器 `MENU` 键可一键开关内嵌字幕，零云端 API 费用、零盒端额外算力负担。
+- **支持一键刷新公开直播源**：在直播 `MENU` 菜单新增「刷新公开源」入口，无需等待 6 小时缓存即可立即同步最新可用频道地址。
+
 ## v4.0.8 (2026-12-04) — 版本号递增对齐、CCTV 原生硬解与公开 IPTV 源正式发布版
 
 - **版本迭代规范对齐**：按在线更新检测要求递增至 `v4.0.8`（`versionCode = 109`），确保 `v4.0.7` 及更早版本均可通过应用内检查更新直接探测并升级。

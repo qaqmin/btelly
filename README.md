@@ -108,6 +108,12 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.9 — Curated iptv-org Global Channels, Free Native Subtitles & One-Tap Refresh
+
+> ### 🌍 Global 1080p FTA Channels · Zero-Cost Native CC / WebVTT Subtitles
+> - **Curated Global Public Channels**: Dynamically fetches non-geo-blocked 24/7 flagship streams from `iptv-org/iptv`, adding **International News** (NHK World, Al Jazeera, DW, France 24, Euronews, Sky News, ABC News, CNA, Arirang, CGTN), **Documentary & Sports** (CGTN Documentary, FIFA+, NASA, Red Bull TV), and **Music** (Clubbing TV, Classica, Deluxe Music).
+> - **Free Native Embedded Subtitles**: Enables Media3 CEA-608/708 & WebVTT subtitle tracks with cinema TV styling (zero API cost, zero CPU overhead), plus instant `Subtitles On/Off` and `Refresh Public Sources` controls in the `MENU` bar.
+
 ## 🆕 v4.0.8 — Native ExoPlayer CCTV & Free Public IPTV Release
 
 > ### 🔄 Version Bump for In-App OTA Detection
@@ -247,6 +253,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.9 | 2026-12-05 | 🌍 **Curated Global IPTV & Free Native Subtitles** — iptv-org flagship global groups · Media3 CC/WebVTT toggle · one-tap source refresh |
 | v4.0.8 | 2026-12-04 | 🔄 **Native CCTV & Public IPTV Release** — version bump for in-app update detection · Media3 hardware CCTV & public M3U auto-failover |
 | v4.0.7 | 2026-12-04 | 📺 **Native ExoPlayer CCTV & Free Public IPTV** — eliminates X5 infinite loading · hardware HLS playback · public M3U channels with auto-failover |
 | v4.0.6 | 2026-12-04 | 🖼️ **Refreshed Icon & 6-Icon Switcher** — Neon Ribbon B adaptive icon + 16:9 TV banner · 6 switchable icons in Settings · instant in-app logo sync |
