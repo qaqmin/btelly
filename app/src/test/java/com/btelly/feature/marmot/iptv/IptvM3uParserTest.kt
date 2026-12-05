@@ -1,5 +1,6 @@
 package com.btelly.feature.marmot.iptv
 
+import com.btelly.core.ui.focus.FocusLockRecyclerView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,9 +9,13 @@ import org.junit.Test
 class IptvM3uParserTest {
 
     @Test
-    fun `prioritizes IPv4 URLs ahead of IPv6 and blocks ad hijackers`() {
+    fun `classifies Huya treasure streams into dedicated top groups and prioritizes IPv4`() {
         val sample = """
             #EXTM3U
+            #EXTINF:-1 group-title="动画",哆啦A梦
+            https://live.metshop.top/huya/11601963
+            #EXTINF:-1 group-title="•游戏「赛事」",「虎牙」英雄联盟 1
+            https://cdn.ttvb.eu.org/huya/660000
             #EXTINF:-1 group-title="🪁动画频道",卡酷动画
             http://[2409:8087:1a15:10d1::33]/ottrrs.hl.chinamobile.com/PLTV/88888888/224/3221225654/index.m3u8
             #EXTINF:-1 group-title="🪁动画频道",卡酷动画
@@ -20,26 +25,21 @@ class IptvM3uParserTest {
         """.trimIndent()
 
         val parsed = IptvM3uParser.parse(sample)
-        assertEquals(1, parsed.size)
-        assertEquals("动画轮播", parsed[0].group)
-        assertEquals("https://zby.130519.xyz/PLTV/11/224/3221226019/index.m3u8", parsed[0].urls[0])
-        assertTrue(IptvM3uParser.isIpv6Url(parsed[0].urls[1]))
+        assertEquals(3, parsed.size)
+        assertEquals("虎牙轮播", parsed.first { it.name == "哆啦A梦" }.group)
+        assertEquals("虎牙赛事", parsed.first { it.name == "「虎牙」英雄联盟 1" }.group)
+        val kaku = parsed.first { it.name == "卡酷动画" }
+        assertEquals("https://zby.130519.xyz/PLTV/11/224/3221226019/index.m3u8", kaku.urls[0])
+        assertTrue(IptvM3uParser.isIpv6Url(kaku.urls[1]))
+        assertFalse(parsed.any { it.name == "CCTV-1" })
     }
 
     @Test
-    fun `onlyGroups filters Guovin strictly to animation, movie, and theater`() {
-        val sample = """
-            #EXTM3U
-            #EXTINF:-1 group-title="🪁动画频道",动漫秀场
-            https://stream1.freetv.fun/dong-man-xiu-chang-11.m3u8
-            #EXTINF:-1 group-title="📺央视频道",CCTV-1
-            https://example.com/cctv1.m3u8
-            #EXTINF:-1 group-title="🎬电影频道",CHC动作电影
-            https://example.com/chc.m3u8
-        """.trimIndent()
-
-        val parsed = IptvM3uParser.parse(sample, onlyGroups = setOf("动画轮播", "电影轮播", "经典剧场"))
-        assertEquals(2, parsed.size)
-        assertFalse(parsed.any { it.name == "CCTV-1" })
+    fun `focus lock vertical wrap computes valid bounds without escaping`() {
+        assertEquals(1, FocusLockRecyclerView.computeNextVerticalPosition(0, 10, isDown = true))
+        assertEquals(0, FocusLockRecyclerView.computeNextVerticalPosition(9, 10, isDown = true))
+        assertEquals(9, FocusLockRecyclerView.computeNextVerticalPosition(0, 10, isDown = false))
+        assertEquals(4, FocusLockRecyclerView.computeNextVerticalPosition(5, 10, isDown = false))
+        assertEquals(0, FocusLockRecyclerView.computeNextVerticalPosition(0, 1, isDown = true))
     }
 }

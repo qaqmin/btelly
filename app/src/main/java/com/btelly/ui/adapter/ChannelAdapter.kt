@@ -12,26 +12,15 @@ import androidx.recyclerview.widget.RecyclerView
 import com.btelly.R
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
 
-/**
- * 频道列表适配器（双排右侧，严格对标参考 ChannelDualAdapter）。
- *
- * OnKey 逻辑（与参考完全一致）：
- * - 只在 ACTION_DOWN 处理，ACTION_UP 返回 false
- * - 上键在第一项 → 跳到最后（环形），return true
- * - 下键在最后项 → 跳到第一（环形），return true
- * - 左键 → 焦点切到左排当前选中分组，return true
- * - 右键 → 切换收藏，return true
- * - 其他 → return false（交给系统，正常上下移动）
- */
 class ChannelAdapter(
     private val onChannelClick: (Vod) -> Unit
 ) : ListAdapter<Vod, ChannelAdapter.VH>(DIFF) {
 
     var currentPlayingUrl: String? = null
         set(value) {
+            if (field == value) return
             field = value
-            // 只刷新可见项（避免 notifyDataSetChanged 重建 View 丢焦点）
-            notifyItemRangeChanged(0, itemCount)
+            if (itemCount > 0) notifyItemRangeChanged(0, itemCount, PAYLOAD_STATE)
         }
 
     var groupRecyclerView: RecyclerView? = null
@@ -48,9 +37,15 @@ class ChannelAdapter(
         return VH(v)
     }
 
-    override fun onBindViewHolder(holder: VH, position: Int) {
-        val item = getItem(position)
-        holder.name.text = item.name
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains(PAYLOAD_STATE)) {
+            bindState(holder, getItem(position))
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
+    private fun bindState(holder: VH, item: Vod) {
         val isPlaying = item.url == currentPlayingUrl
         holder.playingMark.visibility = if (isPlaying) View.VISIBLE else View.GONE
         holder.favoriteIcon.visibility = if (item.favorite) View.VISIBLE else View.GONE
@@ -58,73 +53,50 @@ class ChannelAdapter(
             if (item.favorite) R.drawable.ic_marmot_favorite_filled
             else R.drawable.ic_marmot_favorite_border
         )
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = getItem(position)
+        holder.name.text = item.name
+        bindState(holder, item)
 
         holder.itemView.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onChannelClick(getItem(pos))
         }
 
-        holder.itemView.setOnKeyListener { v, keyCode, event ->
+        holder.itemView.setOnKeyListener { _, keyCode, event ->
             val pos = holder.bindingAdapterPosition
-            // 严格对标参考：只 ACTION_DOWN 处理，否则返回 false
             if (event.action != KeyEvent.ACTION_DOWN || pos == RecyclerView.NO_POSITION) {
                 return@setOnKeyListener false
             }
             when (keyCode) {
-                // 上键在第一项 → 跳到最后（环形）
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (pos == 0) {
-                        scrollToPositionAndFocus(holder.itemView, itemCount - 1)
-                        return@setOnKeyListener true
-                    }
-                }
-                // 下键在最后项 → 跳到第一（环形）
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (pos == itemCount - 1) {
-                        scrollToPositionAndFocus(holder.itemView, 0)
-                        return@setOnKeyListener true
-                    }
-                }
-                // 左键 → 焦点切到左排当前选中分组
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                     val groupPos = groupAdapter?.currentSelected ?: 0
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        groupRecyclerView?.post {
-                            val rv = groupRecyclerView ?: return@post
-                            val target = rv.layoutManager?.findViewByPosition(groupPos)
-                            if (target != null) {
-                                target.requestFocus()
-                            } else {
-                                rv.smoothScrollToPosition(groupPos)
-                                rv.post { rv.layoutManager?.findViewByPosition(groupPos)?.requestFocus() }
-                            }
+                    groupRecyclerView?.let { rv ->
+                        val target = rv.layoutManager?.findViewByPosition(groupPos)
+                        if (target != null) {
+                            target.requestFocus()
+                        } else {
+                            rv.scrollToPosition(groupPos)
+                            rv.post { rv.layoutManager?.findViewByPosition(groupPos)?.requestFocus() }
                         }
                     }
                     return@setOnKeyListener true
                 }
-                // 右键 → 切换收藏
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    val newPos = holder.bindingAdapterPosition
-                    if (newPos != RecyclerView.NO_POSITION) {
-                        val vod = getItem(newPos)
-                        vod.favorite = !vod.favorite
-                        notifyItemChanged(newPos)
-                    }
+                    val vod = getItem(pos)
+                    vod.favorite = !vod.favorite
+                    notifyItemChanged(pos, PAYLOAD_STATE)
                     return@setOnKeyListener true
                 }
             }
-            // 正常上下移动：交给系统
             false
         }
     }
 
-    private fun scrollToPositionAndFocus(itemView: View, pos: Int) {
-        val rv = itemView.parent as? RecyclerView ?: return
-        rv.smoothScrollToPosition(pos)
-        rv.post { rv.layoutManager?.findViewByPosition(pos)?.requestFocus() }
-    }
-
     companion object {
+        private const val PAYLOAD_STATE = "state"
         private val DIFF = object : DiffUtil.ItemCallback<Vod>() {
             override fun areItemsTheSame(o: Vod, n: Vod) = o.url == n.url
             override fun areContentsTheSame(o: Vod, n: Vod) = o.name == n.name && o.url == n.url && o.favorite == n.favorite

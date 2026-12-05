@@ -19,8 +19,8 @@ object IptvSourceRepository {
     private const val PREF_NAME = "btelly_channel_source"
     private const val KEY_CUSTOM_M3U_URL = "custom_m3u_url"
 
-    private const val CACHE_FILE_DEFAULT = "btelly_v413_default.m3u"
-    private const val CACHE_FILE_CUSTOM = "btelly_v413_custom.m3u"
+    private const val CACHE_FILE_DEFAULT = "btelly_v414_default.m3u"
+    private const val CACHE_FILE_CUSTOM = "btelly_v414_custom.m3u"
     private val LEGACY_CACHES = listOf(
         "btelly_public_iptv_cache.m3u",
         "btelly_public_iptv_cache_v2.m3u",
@@ -29,7 +29,9 @@ object IptvSourceRepository {
         "btelly_clean_domestic_v4.m3u",
         "btelly_clean_global_v4.m3u",
         "btelly_v412_domestic.m3u",
-        "btelly_v412_global.m3u"
+        "btelly_v412_global.m3u",
+        "btelly_v413_default.m3u",
+        "btelly_v413_custom.m3u"
     )
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
 
@@ -62,11 +64,13 @@ object IptvSourceRepository {
             urls = listOf(
                 "https://m3u.ibert.me/y_g.m3u"
             ),
-            onlyGroups = setOf("卫视频道", "体育频道", "港澳台", "4K 频道")
+            onlyGroups = setOf("虎牙轮播", "虎牙赛事", "电影轮播", "卫视频道", "体育频道", "4K 频道")
         )
     )
 
     private val GROUP_ORDER = listOf(
+        "虎牙轮播",
+        "虎牙赛事",
         "动画轮播",
         "电影轮播",
         "经典剧场",

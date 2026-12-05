@@ -2,11 +2,11 @@
 package com.btelly.feature.marmot.iptv
 
 /**
- * 标准 `#EXTM3U` / `#EXTINF` 电视频道源解析器（v4.0.13）。
+ * 标准 `#EXTM3U` / `#EXTINF` 电视频道源解析器（v4.0.14）。
  *
- * - 支持自定义 M3U 订阅与内置精选无广告纯 IPv4 源；
- * - 同名频道自动聚合多条备用线路，并自动将 **IPv4 线路排在 IPv6 之前**（避免无 IPv6 环境下卡死）；
- * - 精准屏蔽已知循环广告劫持 IP（`gslb/zbdq`、`gslb/dsdq`、`3m1080p` 等）。
+ * - 自动识别并将直连最稳的 **虎牙（Huya）一起看/轮播与游戏赛事源** 归类置顶（「虎牙轮播」「虎牙赛事」）；
+ * - IPv4 线路优先排在 IPv6 之前，精准屏蔽已知循环广告劫持 IP；
+ * - 过滤失效率极高的「港澳代理」「国际频道」杂项。
  */
 object IptvM3uParser {
 
@@ -18,7 +18,7 @@ object IptvM3uParser {
 
     private val GROUP_REGEX = Regex("""group-title="([^"]*)"""")
     private val IPV6_HOST_REGEX = Regex("""^https?://\[[0-9a-fA-F:]+\]""")
-    private val SKIP_GROUP_KEYWORDS = listOf("更新", "时间", "公告", "说明", "测试", "update", "notice")
+    private val SKIP_GROUP_KEYWORDS = listOf("更新", "时间", "公告", "说明", "测试", "update", "notice", "港澳代理", "国际频道", "春晚")
 
     private val BLOCKED_AD_HIJACK_PATTERNS = listOf(
         "127.0.0.1",
@@ -40,7 +40,7 @@ object IptvM3uParser {
         val lines = content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val aggregated = LinkedHashMap<String, Triple<String, String, LinkedHashSet<String>>>()
 
-        var pendingGroup: String? = null
+        var pendingRawGroup: String? = null
         var pendingName: String? = null
 
         for (line in lines) {
@@ -51,36 +51,36 @@ object IptvM3uParser {
                     rawName.contains("[Not 24/7]", ignoreCase = true)
 
                 if (rawName.isNotEmpty() && !blocked && !shouldSkipGroup(rawGroup)) {
-                    val normGroup = normalizeGroupName(rawGroup)
-                    if (onlyGroups == null || normGroup in onlyGroups) {
-                        pendingGroup = normGroup
-                        pendingName = cleanChannelName(rawName)
-                    } else {
-                        pendingGroup = null
-                        pendingName = null
-                    }
+                    pendingRawGroup = rawGroup
+                    pendingName = cleanChannelName(rawName)
                 } else {
-                    pendingGroup = null
+                    pendingRawGroup = null
                     pendingName = null
                 }
             } else if (!line.startsWith("#")) {
-                val group = pendingGroup
+                val rawGroup = pendingRawGroup
                 val name = pendingName
-                pendingGroup = null
+                pendingRawGroup = null
                 pendingName = null
-                if (group != null && name != null && isCleanUrl(line)) {
-                    val key = "$group|${name.lowercase()}"
-                    val entry = aggregated.getOrPut(key) { Triple(group, name, LinkedHashSet()) }
-                    if (entry.third.size < MAX_URLS_PER_CHANNEL * 2) {
-                        entry.third.add(line)
+                if (rawGroup != null && name != null && isCleanUrl(line)) {
+                    val normGroup = normalizeGroupName(rawGroup, name, line)
+                    if (onlyGroups == null || normGroup in onlyGroups) {
+                        val key = "$normGroup|${name.lowercase()}"
+                        val entry = aggregated.getOrPut(key) { Triple(normGroup, name, LinkedHashSet()) }
+                        if (entry.third.size < MAX_URLS_PER_CHANNEL * 2) {
+                            entry.third.add(line)
+                        }
                     }
                 }
             }
         }
 
         return aggregated.values.map { (group, name, urls) ->
-            // IPv4 线路优先排在 IPv6 之前，防止无 IPv6 路由的盒端卡顿
-            val sorted = urls.sortedBy { if (isIpv6Url(it)) 1 else 0 }.take(MAX_URLS_PER_CHANNEL)
+            // 虎牙直连与 IPv4 线路优先排在前面
+            val sorted = urls.sortedWith(
+                compareBy<String> { if (isIpv6Url(it)) 1 else 0 }
+                    .thenBy { if (it.lowercase().contains("/huya/")) 0 else 1 }
+            ).take(MAX_URLS_PER_CHANNEL)
             ParsedChannel(group = group, name = name, urls = sorted)
         }
     }
@@ -93,17 +93,31 @@ object IptvM3uParser {
         return SKIP_GROUP_KEYWORDS.any { lower.contains(it) }
     }
 
-    internal fun normalizeGroupName(rawGroup: String): String {
+    internal fun normalizeGroupName(rawGroup: String, channelName: String = "", url: String = ""): String {
+        val lowerUrl = url.lowercase()
+        val isHuya = lowerUrl.contains("/huya/") || channelName.contains("虎牙")
+        val isDouyu = lowerUrl.contains("/douyu/") || channelName.contains("斗鱼")
+        if (isHuya || isDouyu) {
+            return if (rawGroup.contains("游戏") || rawGroup.contains("赛事") ||
+                channelName.contains("英雄联盟") || channelName.contains("王者") ||
+                channelName.contains("CS") || channelName.contains("DOTA", ignoreCase = true)
+            ) {
+                "虎牙赛事"
+            } else {
+                "虎牙轮播"
+            }
+        }
+
         val cleaned = rawGroup
             .replace(Regex("""[^\u4e00-\u9fa5A-Za-z0-9·\s-]"""), "")
             .trim()
         if (cleaned.isEmpty()) return "综合频道"
         return when {
             cleaned.contains("动画") || cleaned.contains("少儿") || cleaned.contains("卡通") -> "动画轮播"
-            cleaned.contains("电影") -> "电影轮播"
-            cleaned.contains("剧场") -> "经典剧场"
+            cleaned.contains("电影") || cleaned.contains("影视") -> "电影轮播"
+            cleaned.contains("剧场") || cleaned.contains("电视剧") -> "经典剧场"
             cleaned.contains("4K", ignoreCase = true) -> "4K 频道"
-            cleaned.contains("体育") -> "体育频道"
+            cleaned.contains("体育") || cleaned.contains("赛事") -> "体育频道"
             cleaned.contains("卫视") -> "卫视频道"
             cleaned.contains("央视") || cleaned.equals("CCTV", ignoreCase = true) -> "综合台"
             cleaned.contains("香港") || cleaned.contains("澳门") || cleaned.contains("港澳") || cleaned.contains("台") -> "港澳台"

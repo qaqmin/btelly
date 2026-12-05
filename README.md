@@ -108,6 +108,12 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.14 — Fixed Channel List Long-Press Focus Escape & Prioritized Huya Carousels
+
+> ### 🎯 Rock-Solid D-Pad Scrolling · High-Reliability Huya Carousel & Esports Groups First
+> - Rewrites `FocusLockRecyclerView` vertical focus locking and switches `GroupAdapter` / `ChannelAdapter` to payload-only updates with `itemAnimator = null`, completely fixing cursor escape and focus scrambling when holding D-Pad Down rapidly.
+> - Automatically groups and prioritizes high-reliability Huya carousel and esports streams at the top of the channel menu while stripping unreliable proxy groups.
+
 ## 🆕 v4.0.13 — Renamed to "Channels", Custom M3U Subscriptions & IPv4-First Routing
 
 > ### 📺 Clean "Channels" Tab · Custom M3U Subscriptions · IPv4-First Curated Streams
@@ -278,6 +284,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.14 | 2026-12-05 | 🎯 **Fixed Channel Focus Escape & Huya Top Groups** — rock-solid FocusLockRecyclerView D-Pad repeat · Huya carousels prioritized |
 | v4.0.13 | 2026-12-05 | 📺 **"Channels" Rename & Custom M3U Subscriptions** — clean UI naming · custom M3U URL input in Settings · IPv4-first curated streams |
 | v4.0.12 | 2026-12-05 | 🎬 **Restored Animation/Movie Groups & Audio-Only Fix** — v4.0.8 groups restored · targeted ad-IP block · non-IDR TS fix & no-video auto-switch |
 | v4.0.11 | 2026-12-05 | 📺 **Restored Clean Domestic Streams & Kids Animation** — IPTV-CN domestic OTT restored · targeted ad-hijack blocklist · global iptv-org preserved |
