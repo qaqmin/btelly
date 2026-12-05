@@ -2,10 +2,10 @@
 package com.btelly.feature.marmot.iptv
 
 /**
- * 标准 `#EXTM3U` / `#EXTINF` 公开直播源解析器（纯净反污染版）。
+ * 标准 `#EXTM3U` / `#EXTINF` 公开直播源解析器（国内运营商纯净源 + 国际官方 HTTPS 源）。
  *
- * 严格过滤裸 IP 抓取源、PHP 代理劫持源、广告污染域名以及 `[Geo-blocked]` / `[Not 24/7]` 频道，
- * 仅保留官方广播机构 CDN 提供的纯净 HTTPS 公开流。
+ * 保留国内可直连的运营商公开流（如 `IPTV-CN` 移动 OTT / 广电直连流，含央视、卫视、少儿动画与港澳台），
+ * 同时精准拉黑已知被循环广告污染的第三方野源（`gslb/zbdq`、`gslb/dsdq`、`3m1080p`、海外广告代理等）。
  */
 object IptvM3uParser {
 
@@ -16,40 +16,62 @@ object IptvM3uParser {
     )
 
     private val GROUP_REGEX = Regex("""group-title="([^"]*)"""")
-    private val RAW_IP_HOST_REGEX = Regex("""^https?://(?:\d{1,3}\.){3}\d{1,3}(?:[:/]|$)""")
     private val SKIP_GROUP_KEYWORDS = listOf("更新", "时间", "公告", "说明", "测试", "update", "notice")
-    private val BLOCKED_URL_PATTERNS = listOf(
+    private val ANIMATION_KEYWORDS = listOf("少儿", "卡通", "动漫", "动画", "卡酷", "炫动", "金鹰", "优漫", "嘉佳")
+
+    /** 精准拉黑已知广告/菠菜劫持野源特征（不影响国内运营商 PLTV 与广电直连流）。 */
+    private val BLOCKED_POLLUTED_PATTERNS = listOf(
         "127.0.0.1",
         "localhost",
-        ".php?",
-        "jdshipin.com",
+        "gslb/zbdq",
+        "gslb/dsdq",
+        "3m1080p",
         "freem3u.xyz",
+        "jdshipin.com",
         "bkpcp.top",
         "cqshushu.com",
         "tvbus.cc",
-        "gslb/zbdq",
-        "gslb/dsdq"
+        ".php?",
+        "63.141.230.",
+        "38.75.136.",
+        "204.12.221.",
+        "74.91.26.",
+        "198.204.228."
     )
     private const val MAX_URLS_PER_CHANNEL = 4
 
-    fun parse(content: String): List<ParsedChannel> {
-        return parseInternal(content, forcedGroup = null, whitelistKeywords = null, maxChannels = Int.MAX_VALUE)
+    fun parse(content: String, requireHttps: Boolean = false): List<ParsedChannel> {
+        return parseInternal(
+            content = content,
+            forcedGroup = null,
+            whitelistKeywords = null,
+            maxChannels = Int.MAX_VALUE,
+            requireHttps = requireHttps
+        )
     }
 
     fun parseCurated(
         content: String,
         targetGroup: String,
         whitelistKeywords: List<String>,
-        maxChannels: Int = 20
+        maxChannels: Int = 20,
+        requireHttps: Boolean = true
     ): List<ParsedChannel> {
-        return parseInternal(content, forcedGroup = targetGroup, whitelistKeywords = whitelistKeywords, maxChannels = maxChannels)
+        return parseInternal(
+            content = content,
+            forcedGroup = targetGroup,
+            whitelistKeywords = whitelistKeywords,
+            maxChannels = maxChannels,
+            requireHttps = requireHttps
+        )
     }
 
     private fun parseInternal(
         content: String,
         forcedGroup: String?,
         whitelistKeywords: List<String>?,
-        maxChannels: Int
+        maxChannels: Int,
+        requireHttps: Boolean
     ): List<ParsedChannel> {
         if (content.isBlank()) return emptyList()
         val lines = content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -68,8 +90,9 @@ object IptvM3uParser {
                     whitelistKeywords.any { kw -> rawName.contains(kw, ignoreCase = true) }
 
                 if (rawName.isNotEmpty() && !blocked && matchesWhitelist && (forcedGroup != null || !shouldSkipGroup(rawGroup))) {
-                    pendingGroup = forcedGroup ?: normalizeGroupName(rawGroup)
-                    pendingName = cleanChannelName(rawName)
+                    val cleanName = cleanChannelName(rawName)
+                    pendingGroup = forcedGroup ?: normalizeGroupName(rawGroup, cleanName)
+                    pendingName = cleanName
                 } else {
                     pendingGroup = null
                     pendingName = null
@@ -79,7 +102,7 @@ object IptvM3uParser {
                 val name = pendingName
                 pendingGroup = null
                 pendingName = null
-                if (group != null && name != null && isCleanOfficialUrl(line)) {
+                if (group != null && name != null && isCleanUrl(line, requireHttps)) {
                     val key = "$group|${name.lowercase()}"
                     val existing = aggregated[key]
                     if (existing != null) {
@@ -104,12 +127,22 @@ object IptvM3uParser {
         return SKIP_GROUP_KEYWORDS.any { lower.contains(it) }
     }
 
-    internal fun normalizeGroupName(rawGroup: String): String {
+    internal fun normalizeGroupName(rawGroup: String, channelName: String = ""): String {
+        if (ANIMATION_KEYWORDS.any { channelName.contains(it) }) {
+            return "少儿动画"
+        }
         val cleaned = rawGroup
             .replace(Regex("""[^\u4e00-\u9fa5A-Za-z0-9·\s-]"""), "")
             .trim()
-        if (cleaned.isEmpty()) return "国际公开"
-        return cleaned
+        if (cleaned.isEmpty()) return "公开频道"
+        return when {
+            cleaned.contains("央视") || cleaned.equals("CCTV", ignoreCase = true) -> "央视直连"
+            cleaned.contains("卫视") -> "卫视频道"
+            cleaned.contains("地方") || cleaned.contains("省") -> "地方频道"
+            cleaned.contains("香港") || cleaned.contains("澳门") || cleaned.contains("港澳") || cleaned.contains("台湾") -> "港澳频道"
+            cleaned.equals("General", ignoreCase = true) || cleaned.equals("Undefined", ignoreCase = true) || cleaned.equals("Other", ignoreCase = true) -> "公开频道"
+            else -> cleaned
+        }
     }
 
     internal fun cleanChannelName(rawName: String): String {
@@ -119,14 +152,14 @@ object IptvM3uParser {
             .ifEmpty { rawName.trim() }
     }
 
-    /**
-     * 纯净 URL 校验：仅允许标准域名 HTTPS 流（剔除全部裸 IP 与第三方 PHP 广告劫持代理）。
-     */
-    internal fun isCleanOfficialUrl(url: String): Boolean {
+    internal fun isCleanUrl(url: String, requireHttps: Boolean = false): Boolean {
         val lower = url.lowercase()
-        if (!lower.startsWith("https://")) return false
-        if (RAW_IP_HOST_REGEX.containsMatchIn(lower)) return false
-        if (BLOCKED_URL_PATTERNS.any { lower.contains(it) }) return false
+        if (requireHttps) {
+            if (!lower.startsWith("https://")) return false
+        } else {
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        }
+        if (BLOCKED_POLLUTED_PATTERNS.any { lower.contains(it) }) return false
         return true
     }
 }

@@ -17,6 +17,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -346,6 +347,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             blockNetworkImage = true
             cacheMode = WebSettings.LOAD_DEFAULT
         }
+        wv.webChromeClient = WebChromeClient()
         wv.webViewClient = object : WebViewClient() {
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                 handler?.proceed()
@@ -574,8 +576,25 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * （绝不启用 X5 TBS，绝不回退任何第三方野源）播放官方 `tv.cctv.com` 直播页。
      */
     private fun fallbackCctvToSystemWebView(channelId: String) {
+        // 优先尝试纯净的「央视直连」（IPTV-CN 移动 OTT 源，无广告且支持原生 ExoPlayer 硬解秒开）
+        val num = Regex("""cctv(\d+)""", RegexOption.IGNORE_CASE).find(channelId)?.groupValues?.getOrNull(1)
+        val cleanDirect = provinces.firstOrNull { it.name == "央视直连" }?.vods?.firstOrNull { cand ->
+            val n = cand.name.lowercase().replace("-", "").replace(" ", "")
+            n == channelId.lowercase() || (num != null && n.startsWith("cctv$num") && (n.length == 4 + num.length || !n[4 + num.length].isDigit()))
+        }
+        if (cleanDirect != null) {
+            AppLog.i(TAG, "CCTV 官方流受限，自动切换纯净「央视直连」原生硬解: ${cleanDirect.name}")
+            currentVod = cleanDirect
+            currentDirectLineIndex = 0
+            showLiveName(cleanDirect.name)
+            playNativeStream(cleanDirect.url, referer = null, origin = null)
+            return
+        }
+
+        // 兜底：切至系统原生 WebView（非 X5）播放官方页
         exoPlayer?.stop()
         usingSystemWebFallback = true
+        snifferWebView?.settings?.blockNetworkImage = false
         binding.progressBar.visibility = View.GONE
         binding.nativePlayerView.visibility = View.GONE
         binding.webviewWrapper.apply {

@@ -108,6 +108,12 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.11 — Restored Clean Domestic Operator Streams (CCTV / Satellite / Kids Animation)
+
+> ### 📺 Fast Domestic Playback + Dedicated Kids Animation Group + Targeted Ad-Hijack Blocking
+> - Restores `IPTV-CN` clean domestic operator streams (CCTV, Satellite, Regional, HK/Macau) and adds a dedicated **Kids Animation** group, while keeping ad-polluted `Guovin` hijackers permanently blocked and preserving curated `iptv-org` global channels.
+> - Official CCTV 403 now falls back cleanly to verified domestic operator direct HLS on native ExoPlayer (with fixed `WebChromeClient` System WebView fallback).
+
 ## 🆕 v4.0.10 — Live Source Purge: Removed Ad-Polluted Scraped Feeds & Fixed Official CCTV 403
 
 > ### 🧹 Zero Scraped Ad-Loop Pollution · 100% Official CCTV & Clean HTTPS Global FTA
@@ -259,6 +265,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.11 | 2026-12-05 | 📺 **Restored Clean Domestic Streams & Kids Animation** — IPTV-CN domestic OTT restored · targeted ad-hijack blocklist · global iptv-org preserved |
 | v4.0.10 | 2026-12-05 | 🧹 **Live Source Purge** — removed ad-polluted scraped IP feeds · fixed CCTV 403 with cookie forwarding & clean System WebView fallback |
 | v4.0.9 | 2026-12-05 | 🌍 **Curated Global IPTV & Free Native Subtitles** — iptv-org flagship global groups · Media3 CC/WebVTT toggle · one-tap source refresh |
 | v4.0.8 | 2026-12-04 | 🔄 **Native CCTV & Public IPTV Release** — version bump for in-app update detection · Media3 hardware CCTV & public M3U auto-failover |
