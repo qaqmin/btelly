@@ -206,6 +206,13 @@
                 android:resource="@xml/file_paths_update" />
         </provider>
 
+        <meta-data
+            android:name="com.btelly.author"
+            android:value="qaqmin" />
+        <meta-data
+            android:name="com.btelly.repository"
+            android:value="https://github.com/qaqmin/btelly" />
+
     </application>
 
 </manifest>
