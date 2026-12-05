@@ -101,7 +101,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         // 播放分类尾部（P1-4 电视直播合入）：CCTV 开关 + X5 内核替换
         private const val PLAYER_POSITION_HARDWARE_COMPAT = 16
         private const val PLAYER_POSITION_CCTV = 17
-        private const val PLAYER_POSITION_X5 = 18
+        private const val PLAYER_POSITION_CHANNEL_SOURCE = 18
+        private const val PLAYER_POSITION_X5 = 19
 
         private const val KEY_CACHE_LIMIT = "cache_limit"
         private const val KEY_DEFAULT_START_PAGE = "default_start_page"
@@ -294,6 +295,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
             ),
             // 电视直播合入播放分类（P1-4）：CCTV 开关 + X5 内核替换
             SettingModel(getString(R.string.cctv_live), "关", SettingType.TOGGLE),
+            SettingModel(getString(R.string.channel_m3u_source), com.btelly.feature.marmot.iptv.IptvSourceRepository.formatSettingSummary(requireContext()), SettingType.CHOICE),
             SettingModel("X5内核替换", "未安装", SettingType.ACTION)
         )
 
@@ -625,6 +627,115 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         }
     }
 
+    /** v4.0.13 频道源订阅（M3U）管理弹窗：支持切换默认精选源或填入任意自定义 M3U 订阅链接。 */
+    private fun showChannelM3uSourceDialog() {
+        val ctx = requireContext()
+        val repo = com.btelly.feature.marmot.iptv.IptvSourceRepository
+        val currentUrl = repo.getCustomM3uUrl(ctx)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val textPrimary = ctx.resolveThemeColor(R.attr.tvTextPrimary)
+        val textSecondary = ctx.resolveThemeColor(R.attr.tvTextSecondary)
+
+        val dialog = AppCompatDialog(ctx, R.style.DialogTheme)
+        val root = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setBackgroundResource(R.drawable.dialog_background)
+        }
+
+        root.addView(android.widget.TextView(ctx).apply {
+            text = "频道源订阅 (M3U)"
+            setTextColor(textPrimary)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        root.addView(android.widget.TextView(ctx).apply {
+            text = "留空则使用内置精选源（动画/电影轮播 + 纯 IPv4 频道）；也可填入任意 M3U 订阅链接或家庭组播代理地址。"
+            setTextColor(textSecondary)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(6), 0, dp(14))
+        })
+
+        val input = android.widget.EditText(ctx).apply {
+            setText(currentUrl)
+            hint = "https://example.com/playlist.m3u"
+            setTextColor(textPrimary)
+            setHintTextColor(textSecondary)
+            setSingleLine(true)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setBackgroundResource(R.drawable.cell_setting_background)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(input)
+
+        val btnRow = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(18) }
+        }
+
+        val btnDefault = android.widget.TextView(ctx).apply {
+            text = "恢复默认精选源"
+            isFocusable = true
+            isClickable = true
+            setTextColor(textPrimary)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setBackgroundResource(R.drawable.bg_menu_button)
+            setOnClickListener {
+                repo.setCustomM3uUrl(ctx, "")
+                updateSetting(playerSettings, PLAYER_POSITION_CHANNEL_SOURCE, repo.formatSettingSummary(ctx))
+                Toast.makeText(ctx, "已切回默认精选源，下次进入「频道」自动刷新", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+        }
+        val btnSave = android.widget.TextView(ctx).apply {
+            text = "保存订阅"
+            isFocusable = true
+            isClickable = true
+            setTextColor(textPrimary)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            setBackgroundResource(R.drawable.bg_menu_button)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(12) }
+            setOnClickListener {
+                val url = input.text?.toString()?.trim().orEmpty()
+                if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+                    Toast.makeText(ctx, "请输入以 http:// 或 https:// 开头的 M3U 地址", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                repo.setCustomM3uUrl(ctx, url)
+                updateSetting(playerSettings, PLAYER_POSITION_CHANNEL_SOURCE, repo.formatSettingSummary(ctx))
+                val msg = if (url.isEmpty()) "已切回默认精选源" else "已保存自定义 M3U 订阅，进入「频道」立即生效"
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+        }
+        btnRow.addView(btnDefault)
+        btnRow.addView(btnSave)
+        root.addView(btnRow)
+
+        dialog.setContentView(root)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(dp(620), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+        btnSave.post { btnSave.requestFocus() }
+    }
+
     /** 触发 X5 TBS 内核下载安装（复刻 APP 升级同款下载弹窗）。 */
     @android.annotation.SuppressLint("InflateParams")
     private fun startXdDownload() {
@@ -839,6 +950,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
                 val activity = activity as? MainActivity
                 activity?.applyCctvLiveEntryVisibility()
             }
+            PLAYER_POSITION_CHANNEL_SOURCE -> showChannelM3uSourceDialog()
             PLAYER_POSITION_X5 -> startXdDownload()
         }
     }
@@ -1407,6 +1519,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
 
         // 播放分类尾部：CCTV 开关（电视直播合入）+ X5 状态
         applySavedValue(playerSettings, PLAYER_POSITION_CCTV, KEY_CCTV_LIVE_ENTRY)
+        playerSettings.getOrNull(PLAYER_POSITION_CHANNEL_SOURCE)?.info = com.btelly.feature.marmot.iptv.IptvSourceRepository.formatSettingSummary(requireContext())
         updateX5Status()
 
         applySavedValue(playerSettings, 0, KEY_DEFAULT_VIDEO_QUALITY)

@@ -2,7 +2,11 @@
 package com.btelly.feature.marmot.iptv
 
 /**
- * 标准 `#EXTM3U` / `#EXTINF` 公开直播源解析器（v4.0.12：完整保留 v4.0.8 动画/电影/卫视/港澳台分组 + 精准屏蔽央视循环广告劫持 IP）。
+ * 标准 `#EXTM3U` / `#EXTINF` 电视频道源解析器（v4.0.13）。
+ *
+ * - 支持自定义 M3U 订阅与内置精选无广告纯 IPv4 源；
+ * - 同名频道自动聚合多条备用线路，并自动将 **IPv4 线路排在 IPv6 之前**（避免无 IPv6 环境下卡死）；
+ * - 精准屏蔽已知循环广告劫持 IP（`gslb/zbdq`、`gslb/dsdq`、`3m1080p` 等）。
  */
 object IptvM3uParser {
 
@@ -13,9 +17,9 @@ object IptvM3uParser {
     )
 
     private val GROUP_REGEX = Regex("""group-title="([^"]*)"""")
+    private val IPV6_HOST_REGEX = Regex("""^https?://\[[0-9a-fA-F:]+\]""")
     private val SKIP_GROUP_KEYWORDS = listOf("更新", "时间", "公告", "说明", "测试", "update", "notice")
 
-    /** 仅精准拉黑已知会播放循环广告/菠菜引流的海外假央视劫持源，不误伤正常卫视/动画/电影/运营商流。 */
     private val BLOCKED_AD_HIJACK_PATTERNS = listOf(
         "127.0.0.1",
         "localhost",
@@ -31,39 +35,7 @@ object IptvM3uParser {
     )
     private const val MAX_URLS_PER_CHANNEL = 6
 
-    fun parse(content: String, requireHttps: Boolean = false): List<ParsedChannel> {
-        return parseInternal(
-            content = content,
-            forcedGroup = null,
-            whitelistKeywords = null,
-            maxChannels = Int.MAX_VALUE,
-            requireHttps = requireHttps
-        )
-    }
-
-    fun parseCurated(
-        content: String,
-        targetGroup: String,
-        whitelistKeywords: List<String>,
-        maxChannels: Int = 20,
-        requireHttps: Boolean = true
-    ): List<ParsedChannel> {
-        return parseInternal(
-            content = content,
-            forcedGroup = targetGroup,
-            whitelistKeywords = whitelistKeywords,
-            maxChannels = maxChannels,
-            requireHttps = requireHttps
-        )
-    }
-
-    private fun parseInternal(
-        content: String,
-        forcedGroup: String?,
-        whitelistKeywords: List<String>?,
-        maxChannels: Int,
-        requireHttps: Boolean
-    ): List<ParsedChannel> {
+    fun parse(content: String, onlyGroups: Set<String>? = null): List<ParsedChannel> {
         if (content.isBlank()) return emptyList()
         val lines = content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val aggregated = LinkedHashMap<String, Triple<String, String, LinkedHashSet<String>>>()
@@ -77,13 +49,16 @@ object IptvM3uParser {
                 val rawName = line.substringAfterLast(',', "").trim()
                 val blocked = rawName.contains("[Geo-blocked]", ignoreCase = true) ||
                     rawName.contains("[Not 24/7]", ignoreCase = true)
-                val matchesWhitelist = whitelistKeywords == null ||
-                    whitelistKeywords.any { kw -> rawName.contains(kw, ignoreCase = true) }
 
-                if (rawName.isNotEmpty() && !blocked && matchesWhitelist && (forcedGroup != null || !shouldSkipGroup(rawGroup))) {
-                    val cleanName = cleanChannelName(rawName)
-                    pendingGroup = forcedGroup ?: normalizeGroupName(rawGroup)
-                    pendingName = cleanName
+                if (rawName.isNotEmpty() && !blocked && !shouldSkipGroup(rawGroup)) {
+                    val normGroup = normalizeGroupName(rawGroup)
+                    if (onlyGroups == null || normGroup in onlyGroups) {
+                        pendingGroup = normGroup
+                        pendingName = cleanChannelName(rawName)
+                    } else {
+                        pendingGroup = null
+                        pendingName = null
+                    }
                 } else {
                     pendingGroup = null
                     pendingName = null
@@ -93,24 +68,24 @@ object IptvM3uParser {
                 val name = pendingName
                 pendingGroup = null
                 pendingName = null
-                if (group != null && name != null && isCleanUrl(line, requireHttps)) {
+                if (group != null && name != null && isCleanUrl(line)) {
                     val key = "$group|${name.lowercase()}"
-                    val existing = aggregated[key]
-                    if (existing != null) {
-                        if (existing.third.size < MAX_URLS_PER_CHANNEL) {
-                            existing.third.add(line)
-                        }
-                    } else if (aggregated.size < maxChannels) {
-                        aggregated[key] = Triple(group, name, LinkedHashSet<String>().apply { add(line) })
+                    val entry = aggregated.getOrPut(key) { Triple(group, name, LinkedHashSet()) }
+                    if (entry.third.size < MAX_URLS_PER_CHANNEL * 2) {
+                        entry.third.add(line)
                     }
                 }
             }
         }
 
         return aggregated.values.map { (group, name, urls) ->
-            ParsedChannel(group = group, name = name, urls = urls.toList())
+            // IPv4 线路优先排在 IPv6 之前，防止无 IPv6 路由的盒端卡顿
+            val sorted = urls.sortedBy { if (isIpv6Url(it)) 1 else 0 }.take(MAX_URLS_PER_CHANNEL)
+            ParsedChannel(group = group, name = name, urls = sorted)
         }
     }
+
+    internal fun isIpv6Url(url: String): Boolean = IPV6_HOST_REGEX.containsMatchIn(url)
 
     internal fun shouldSkipGroup(rawGroup: String): Boolean {
         if (rawGroup.isBlank()) return false
@@ -122,17 +97,17 @@ object IptvM3uParser {
         val cleaned = rawGroup
             .replace(Regex("""[^\u4e00-\u9fa5A-Za-z0-9·\s-]"""), "")
             .trim()
-        if (cleaned.isEmpty()) return "公开频道"
+        if (cleaned.isEmpty()) return "综合频道"
         return when {
-            cleaned.contains("动画") || cleaned.contains("少儿") || cleaned.contains("卡通") -> "动画频道"
-            cleaned.contains("电影") -> "电影频道"
+            cleaned.contains("动画") || cleaned.contains("少儿") || cleaned.contains("卡通") -> "动画轮播"
+            cleaned.contains("电影") -> "电影轮播"
             cleaned.contains("剧场") -> "经典剧场"
+            cleaned.contains("4K", ignoreCase = true) -> "4K 频道"
             cleaned.contains("体育") -> "体育频道"
-            cleaned.contains("央视") || cleaned.equals("CCTV", ignoreCase = true) -> "央视备用源"
             cleaned.contains("卫视") -> "卫视频道"
-            cleaned.contains("香港") || cleaned.contains("澳门") || cleaned.contains("港澳") || cleaned.contains("台") -> "港澳台频道"
-            cleaned.contains("地方") -> "地方频道"
-            cleaned.equals("General", ignoreCase = true) || cleaned.equals("Undefined", ignoreCase = true) || cleaned.equals("Other", ignoreCase = true) -> "公开频道"
+            cleaned.contains("央视") || cleaned.equals("CCTV", ignoreCase = true) -> "综合台"
+            cleaned.contains("香港") || cleaned.contains("澳门") || cleaned.contains("港澳") || cleaned.contains("台") -> "港澳台"
+            cleaned.contains("地方") -> "地方台"
             else -> cleaned
         }
     }
@@ -144,13 +119,9 @@ object IptvM3uParser {
             .ifEmpty { rawName.trim() }
     }
 
-    internal fun isCleanUrl(url: String, requireHttps: Boolean = false): Boolean {
+    internal fun isCleanUrl(url: String): Boolean {
         val lower = url.lowercase()
-        if (requireHttps) {
-            if (!lower.startsWith("https://")) return false
-        } else {
-            if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
-        }
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
         if (BLOCKED_AD_HIJACK_PATTERNS.any { lower.contains(it) }) return false
         return true
     }

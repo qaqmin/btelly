@@ -329,7 +329,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             return
         }
         isRefreshingPublicSources = true
-        Toast.makeText(this, "正在同步最新公开直播源（含国际精选台）…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "正在同步最新频道源…", Toast.LENGTH_SHORT).show()
         activityScope.launch {
             val freshGroups = withContext(Dispatchers.IO) {
                 runCatching { IptvSourceRepository.loadPublicGroups(this@MarmotLiveActivity, forceRefresh = true) }
@@ -446,7 +446,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     if (cctvVods.isEmpty()) continue
                     val filteredLive = Live(
                         tag = live.tag,
-                        name = if (live.name == "央视") "央视官方" else live.name,
+                        name = if (live.name == "央视") "综合直播" else live.name,
                         index = idx,
                         vods = cctvVods.toMutableList()
                     )
@@ -460,7 +460,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 val fallbackVods = (1..17).map { n ->
                     Vod(name = "CCTV-$n", url = "https://tv.cctv.com/live/cctv$n/")
                 }.toMutableList()
-                provinces.add(Live(tag = "cctv", name = "央视官方", index = 0, vods = fallbackVods))
+                provinces.add(Live(tag = "cctv", name = "综合直播", index = 0, vods = fallbackVods))
             }
 
             reindexProvinces()
@@ -777,7 +777,7 @@ $scriptTags
             level = -100
         )
         val refreshItem = HzItem(
-            name = "刷新公开源",
+            name = "刷新频道源",
             action = "__REFRESH_PUBLIC_SOURCES__",
             isCurrent = false,
             level = -101

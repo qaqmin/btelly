@@ -108,6 +108,13 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.13 — Renamed to "Channels", Custom M3U Subscriptions & IPv4-First Routing
+
+> ### 📺 Clean "Channels" Tab · Custom M3U Subscriptions · IPv4-First Curated Streams
+> - Renames the TV live tab and settings labels from `CCTV` to clean **Channels (频道)**.
+> - Adds **Channel Source Subscription (M3U)** in **Settings → Playback**, allowing users to paste any custom M3U/M3U8 playlist (including home multicast `rtp2httpd`/`udpxy` feeds) or revert to built-in curated animation/movie/IPv4 sources.
+> - Prioritizes IPv4 URLs ahead of IPv6 per channel to prevent stalls on IPv4-only networks.
+
 ## 🆕 v4.0.12 — Restored Full Animation/Movie/Theater Groups & Fixed Audio-Only Black Screen
 
 > ### 🎬 Full v4.0.8 Channel Ecosystem + MPEG-TS Video Fix & No-Video Auto-Failover
@@ -271,6 +278,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.13 | 2026-12-05 | 📺 **"Channels" Rename & Custom M3U Subscriptions** — clean UI naming · custom M3U URL input in Settings · IPv4-first curated streams |
 | v4.0.12 | 2026-12-05 | 🎬 **Restored Animation/Movie Groups & Audio-Only Fix** — v4.0.8 groups restored · targeted ad-IP block · non-IDR TS fix & no-video auto-switch |
 | v4.0.11 | 2026-12-05 | 📺 **Restored Clean Domestic Streams & Kids Animation** — IPTV-CN domestic OTT restored · targeted ad-hijack blocklist · global iptv-org preserved |
 | v4.0.10 | 2026-12-05 | 🧹 **Live Source Purge** — removed ad-polluted scraped IP feeds · fixed CCTV 403 with cookie forwarding & clean System WebView fallback |

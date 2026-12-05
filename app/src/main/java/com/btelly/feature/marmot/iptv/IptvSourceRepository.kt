@@ -11,100 +11,72 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * 公开免费 IPTV 直播源仓库（v4.0.12：恢复 v4.0.8 全量动画/电影/卫视/港澳台公开源 + 精准屏蔽央视广告劫持 IP + iptv-org 全球精选）。
+ * 电视频道源仓库（v4.0.13：支持自定义 M3U 订阅 + 内置精选高稳纯 IPv4 源与动画/电影轮播）。
  */
 object IptvSourceRepository {
 
     private const val TAG = "IptvSourceRepository"
-    private const val CACHE_FILE_DOMESTIC = "btelly_v412_domestic.m3u"
-    private const val CACHE_FILE_GLOBAL = "btelly_v412_global.m3u"
+    private const val PREF_NAME = "btelly_channel_source"
+    private const val KEY_CUSTOM_M3U_URL = "custom_m3u_url"
+
+    private const val CACHE_FILE_DEFAULT = "btelly_v413_default.m3u"
+    private const val CACHE_FILE_CUSTOM = "btelly_v413_custom.m3u"
     private val LEGACY_CACHES = listOf(
         "btelly_public_iptv_cache.m3u",
         "btelly_public_iptv_cache_v2.m3u",
         "btelly_global_iptv_cache_v1.json",
         "btelly_clean_iptv_org_v3.m3u",
         "btelly_clean_domestic_v4.m3u",
-        "btelly_clean_global_v4.m3u"
+        "btelly_clean_global_v4.m3u",
+        "btelly_v412_domestic.m3u",
+        "btelly_v412_global.m3u"
     )
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
 
-    /** 恢复 v4.0.8 完整国内公开源（Guovin 广告劫持 IP 已由 IptvM3uParser 精准过滤）。 */
-    private val DOMESTIC_SOURCES: List<Pair<String, List<String>>> = listOf(
-        "Guovin/iptv-api" to listOf(
-            "https://gh-proxy.com/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u",
-            "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u"
-        ),
-        "IPTV-CN" to listOf(
-            "https://iptv-cn.github.io/IPTV/index.m3u"
-        ),
-        "iptv-org CN" to listOf(
-            "https://iptv-org.github.io/iptv/countries/cn.m3u"
-        )
+    /** 内置精选高稳纯 IPv4 源（不含易失效海外源，Guovin 仅提取动画/电影/剧场轮播分组）。 */
+    private data class BuiltinSource(
+        val name: String,
+        val urls: List<String>,
+        val onlyGroups: Set<String>? = null
     )
 
-    private data class CuratedSource(
-        val label: String,
-        val targetGroup: String,
-        val url: String,
-        val keywords: List<String>,
-        val maxChannels: Int
-    )
-
-    private val CURATED_GLOBAL_SOURCES: List<CuratedSource> = listOf(
-        CuratedSource(
-            label = "iptv-org News",
-            targetGroup = "国际新闻",
-            url = "https://iptv-org.github.io/iptv/categories/news.m3u",
-            keywords = listOf(
-                "NHK World", "Al Jazeera English", "DW English", "France 24 English",
-                "Euronews English", "Sky News", "ABC News Live", "Arirang TV",
-                "CGTN", "Bloomberg"
+    private val BUILTIN_SOURCES: List<BuiltinSource> = listOf(
+        BuiltinSource(
+            name = "动画/电影/剧场轮播",
+            urls = listOf(
+                "https://gh-proxy.com/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u",
+                "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u"
             ),
-            maxChannels = 18
+            onlyGroups = setOf("动画轮播", "电影轮播", "经典剧场")
         ),
-        CuratedSource(
-            label = "iptv-org Doc",
-            targetGroup = "国际纪实体育",
-            url = "https://iptv-org.github.io/iptv/categories/documentary.m3u",
-            keywords = listOf("CGTN Documentary", "Autentic History", "Love Nature", "WildEarth", "Asharq Documentary"),
-            maxChannels = 10
+        BuiltinSource(
+            name = "纯 IPv4 精选源 (suxuang)",
+            urls = listOf(
+                "https://gh-proxy.com/https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u",
+                "https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u"
+            ),
+            onlyGroups = null
         ),
-        CuratedSource(
-            label = "iptv-org Science",
-            targetGroup = "国际纪实体育",
-            url = "https://iptv-org.github.io/iptv/categories/science.m3u",
-            keywords = listOf("NASA", "Pluto TV Science"),
-            maxChannels = 5
-        ),
-        CuratedSource(
-            label = "iptv-org Sports",
-            targetGroup = "国际纪实体育",
-            url = "https://iptv-org.github.io/iptv/categories/sports.m3u",
-            keywords = listOf("FIFA+", "Red Bull TV"),
-            maxChannels = 8
-        ),
-        CuratedSource(
-            label = "iptv-org Music",
-            targetGroup = "国际音乐",
-            url = "https://iptv-org.github.io/iptv/categories/music.m3u",
-            keywords = listOf("Clubbing TV", "Classica", "Deluxe Music", "Vevo", "Trace Urban"),
-            maxChannels = 12
+        BuiltinSource(
+            name = "日更聚合源 (HerbertHe)",
+            urls = listOf(
+                "https://m3u.ibert.me/y_g.m3u"
+            ),
+            onlyGroups = setOf("卫视频道", "体育频道", "港澳台", "4K 频道")
         )
     )
 
     private val GROUP_ORDER = listOf(
-        "卫视频道",
-        "动画频道",
-        "电影频道",
+        "动画轮播",
+        "电影轮播",
         "经典剧场",
+        "4K 频道",
+        "卫视频道",
+        "综合台",
         "体育频道",
-        "港澳台频道",
-        "地方频道",
-        "国际新闻",
-        "国际纪实体育",
-        "国际音乐",
-        "公开频道",
-        "央视备用源"
+        "港澳台",
+        "地方台",
+        "综合频道"
     )
 
     private val client: OkHttpClient by lazy {
@@ -116,15 +88,46 @@ object IptvSourceRepository {
             .build()
     }
 
-    fun loadPublicGroups(context: Context, forceRefresh: Boolean = false): List<Live> {
-        LEGACY_CACHES.forEach { old -> runCatching { File(context.filesDir, old).delete() } }
-        val domestic = loadDomestic(context, forceRefresh)
-        val global = loadGlobal(context, forceRefresh)
-        return buildLiveGroups(domestic + global)
+    fun getCustomM3uUrl(context: Context): String {
+        return context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM_M3U_URL, "")
+            .orEmpty()
+            .trim()
     }
 
-    private fun loadDomestic(context: Context, forceRefresh: Boolean): List<IptvM3uParser.ParsedChannel> {
-        val cacheFile = File(context.filesDir, CACHE_FILE_DOMESTIC)
+    fun setCustomM3uUrl(context: Context, url: String) {
+        val cleaned = url.trim()
+        context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CUSTOM_M3U_URL, cleaned)
+            .apply()
+        clearCache(context)
+    }
+
+    fun clearCache(context: Context) {
+        runCatching { File(context.filesDir, CACHE_FILE_DEFAULT).delete() }
+        runCatching { File(context.filesDir, CACHE_FILE_CUSTOM).delete() }
+    }
+
+    fun formatSettingSummary(context: Context): String {
+        val custom = getCustomM3uUrl(context)
+        return if (custom.isBlank()) "默认精选源" else "自定义订阅"
+    }
+
+    fun loadPublicGroups(context: Context, forceRefresh: Boolean = false): List<Live> {
+        LEGACY_CACHES.forEach { old -> runCatching { File(context.filesDir, old).delete() } }
+
+        val customUrl = getCustomM3uUrl(context)
+        if (customUrl.isNotBlank()) {
+            return loadCustomSubscription(context, customUrl, forceRefresh)
+        }
+        return loadDefaultCurated(context, forceRefresh)
+    }
+
+    private fun loadCustomSubscription(context: Context, customUrl: String, forceRefresh: Boolean): List<Live> {
+        val cacheFile = File(context.filesDir, CACHE_FILE_CUSTOM)
         val cached = if (!forceRefresh && cacheFile.exists() &&
             System.currentTimeMillis() - cacheFile.lastModified() < CACHE_TTL_MS
         ) {
@@ -134,63 +137,59 @@ object IptvSourceRepository {
         val raw = if (cached.isNotBlank()) {
             cached
         } else {
-            val sb = StringBuilder()
-            for ((name, urls) in DOMESTIC_SOURCES) {
-                var body: String? = null
-                for (u in urls) {
-                    body = fetchText(u)
-                    if (!body.isNullOrBlank() && body.contains("#EXTINF", ignoreCase = true)) {
-                        AppLog.i(TAG, "国内公开源 [$name] 拉取成功 (${body.length} 字符)")
-                        break
-                    }
-                }
-                if (!body.isNullOrBlank()) sb.append('\n').append(body).append('\n')
-            }
-            val fetched = sb.toString()
-            if (fetched.isNotBlank()) {
+            val fetched = fetchText(customUrl).orEmpty()
+            if (fetched.contains("#EXTINF", ignoreCase = true)) {
+                AppLog.i(TAG, "自定义 M3U 订阅拉取成功 (${fetched.length} 字符): $customUrl")
                 runCatching { cacheFile.writeText(fetched) }
                 fetched
             } else {
+                AppLog.w(TAG, "自定义 M3U 订阅暂不可用，回退旧缓存: $customUrl")
                 runCatching { if (cacheFile.exists()) cacheFile.readText() else "" }.getOrDefault("")
             }
         }
-        return if (raw.isBlank()) emptyList() else IptvM3uParser.parse(raw, requireHttps = false)
+        return if (raw.isBlank()) emptyList() else buildLiveGroups(IptvM3uParser.parse(raw))
     }
 
-    private fun loadGlobal(context: Context, forceRefresh: Boolean): List<IptvM3uParser.ParsedChannel> {
-        val cacheFile = File(context.filesDir, CACHE_FILE_GLOBAL)
+    private fun loadDefaultCurated(context: Context, forceRefresh: Boolean): List<Live> {
+        val cacheFile = File(context.filesDir, CACHE_FILE_DEFAULT)
         if (!forceRefresh && cacheFile.exists() &&
             System.currentTimeMillis() - cacheFile.lastModified() < CACHE_TTL_MS
         ) {
             val raw = runCatching { cacheFile.readText() }.getOrNull().orEmpty()
-            if (raw.isNotBlank()) return IptvM3uParser.parse(raw, requireHttps = true)
+            if (raw.isNotBlank()) {
+                return buildLiveGroups(IptvM3uParser.parse(raw))
+            }
         }
 
         val sb = StringBuilder("#EXTM3U\n")
-        val pickedAll = mutableListOf<IptvM3uParser.ParsedChannel>()
-        for (src in CURATED_GLOBAL_SOURCES) {
-            val body = fetchText(src.url) ?: continue
-            val picked = IptvM3uParser.parseCurated(
-                content = body,
-                targetGroup = src.targetGroup,
-                whitelistKeywords = src.keywords,
-                maxChannels = src.maxChannels,
-                requireHttps = true
-            )
-            pickedAll.addAll(picked)
-            for (ch in picked) {
-                for (u in ch.urls) {
-                    sb.append("#EXTINF:-1 group-title=\"").append(ch.group).append("\",").append(ch.name).append('\n')
-                    sb.append(u).append('\n')
+        val allParsed = mutableListOf<IptvM3uParser.ParsedChannel>()
+        for (src in BUILTIN_SOURCES) {
+            var body: String? = null
+            for (u in src.urls) {
+                body = fetchText(u)
+                if (!body.isNullOrBlank() && body.contains("#EXTINF", ignoreCase = true)) {
+                    AppLog.i(TAG, "内置源 [${src.name}] 拉取成功 (${body.length} 字符)")
+                    break
+                }
+            }
+            if (!body.isNullOrBlank()) {
+                val parsed = IptvM3uParser.parse(body, onlyGroups = src.onlyGroups)
+                allParsed.addAll(parsed)
+                for (ch in parsed) {
+                    for (url in ch.urls) {
+                        sb.append("#EXTINF:-1 group-title=\"").append(ch.group).append("\",").append(ch.name).append('\n')
+                        sb.append(url).append('\n')
+                    }
                 }
             }
         }
-        if (pickedAll.isNotEmpty()) {
+
+        if (allParsed.isNotEmpty()) {
             runCatching { cacheFile.writeText(sb.toString()) }
-            return pickedAll
+            return buildLiveGroups(allParsed)
         }
         val fb = runCatching { if (cacheFile.exists()) cacheFile.readText() else "" }.getOrDefault("")
-        return if (fb.isBlank()) emptyList() else IptvM3uParser.parse(fb, requireHttps = true)
+        return if (fb.isBlank()) emptyList() else buildLiveGroups(IptvM3uParser.parse(fb))
     }
 
     private fun fetchText(url: String): String? {
