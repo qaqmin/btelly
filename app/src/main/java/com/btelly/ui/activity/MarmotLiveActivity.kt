@@ -53,6 +53,7 @@ import com.btelly.feature.marmot.domain.HzItem
 import com.btelly.feature.marmot.domain.MarmotModels.Live
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
 import com.btelly.feature.marmot.iptv.IptvSourceRepository
+import com.btelly.feature.marmot.platform.LivePlatformRegistry
 import com.btelly.feature.marmot.quality.CctvQualityProvider
 import com.btelly.feature.marmot.quality.LiveQualityProvider
 import com.btelly.feature.marmot.web.WebEngine
@@ -129,6 +130,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var isChannelMenuShowing = false
     private var isQualityMenuShowing = false
     private var currentDirectLineIndex = 0
+    private var currentDirectReferer: String? = null
+    private var currentDirectOrigin: String? = null
     private var nativeSubtitleEnabled = true
     private var isRefreshingPublicSources = false
     private var usingSystemWebFallback = false
@@ -331,26 +334,31 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         isRefreshingPublicSources = true
         Toast.makeText(this, "正在同步最新频道源…", Toast.LENGTH_SHORT).show()
         activityScope.launch {
-            val freshGroups = withContext(Dispatchers.IO) {
-                runCatching { IptvSourceRepository.loadPublicGroups(this@MarmotLiveActivity, forceRefresh = true) }
+            val (directGroups, freshGroups) = withContext(Dispatchers.IO) {
+                val direct = runCatching { LivePlatformRegistry.loadAllDirectGroups(this@MarmotLiveActivity, forceRefresh = true) }
+                    .onFailure { AppLog.w(TAG, "手动刷新直连聚合源失败: ${it.message}") }
+                    .getOrDefault(emptyList())
+                val iptv = runCatching { IptvSourceRepository.loadPublicGroups(this@MarmotLiveActivity, forceRefresh = true) }
                     .onFailure { AppLog.w(TAG, "手动刷新公开 IPTV 源失败: ${it.message}") }
                     .getOrDefault(emptyList())
+                direct to iptv
             }
             isRefreshingPublicSources = false
             if (isFinishing || isDestroyed) return@launch
-            if (freshGroups.isNotEmpty()) {
-                val officialGroups = provinces.filter { !it.tag.startsWith("iptv_") }
+            if (directGroups.isNotEmpty() || freshGroups.isNotEmpty()) {
+                val officialGroups = provinces.filter { !it.tag.startsWith("iptv_") && !it.tag.startsWith("platform_") }
                 provinces.clear()
+                provinces.addAll(directGroups)
                 provinces.addAll(officialGroups)
                 provinces.addAll(freshGroups)
                 reindexProvinces()
-                val total = freshGroups.sumOf { it.vods.size }
-                Toast.makeText(this@MarmotLiveActivity, "已刷新 ${freshGroups.size} 个公开分组（共 $total 个频道）", Toast.LENGTH_SHORT).show()
+                val total = directGroups.sumOf { it.vods.size } + freshGroups.sumOf { it.vods.size }
+                Toast.makeText(this@MarmotLiveActivity, "已刷新 ${directGroups.size + freshGroups.size} 个分组（共 $total 个频道）", Toast.LENGTH_SHORT).show()
                 if (isChannelMenuShowing) {
                     groupAdapter.submitList(provinces.toList())
                 }
             } else {
-                Toast.makeText(this@MarmotLiveActivity, "公开源暂不可达，已保留当前频道表", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MarmotLiveActivity, "频道源暂不可达，已保留当前列表", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -476,17 +484,34 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             playCurrent()
             Toast.makeText(this@MarmotLiveActivity, "原生硬解已启用 · OK 选台 / MENU 切画质或线路", Toast.LENGTH_SHORT).show()
 
-            // 2. 后台异步拉取开源公开免费 IPTV 源（卫视 / 港澳 / 地方 / 公开频道 / 央视备用源）
-            val publicGroups = withContext(Dispatchers.IO) {
-                runCatching { IptvSourceRepository.loadPublicGroups(this@MarmotLiveActivity) }
+            // 2. 后台异步拉取官方直连平台（虎牙一起看/二次元/热门）+ 开源公开/自定义 M3U 源
+            val (directGroups, publicGroups) = withContext(Dispatchers.IO) {
+                val direct = runCatching { LivePlatformRegistry.loadAllDirectGroups(this@MarmotLiveActivity) }
+                    .onFailure { AppLog.w(TAG, "加载官方直连平台失败: ${it.message}") }
+                    .getOrDefault(emptyList())
+                val iptv = runCatching { IptvSourceRepository.loadPublicGroups(this@MarmotLiveActivity) }
                     .onFailure { AppLog.w(TAG, "加载公开 IPTV 源失败: ${it.message}") }
                     .getOrDefault(emptyList())
+                direct to iptv
             }
-            if (publicGroups.isNotEmpty() && !isFinishing && !isDestroyed) {
-                provinces.addAll(publicGroups)
+            if ((directGroups.isNotEmpty() || publicGroups.isNotEmpty()) && !isFinishing && !isDestroyed) {
+                if (directGroups.isNotEmpty()) {
+                    provinces.addAll(0, directGroups)
+                }
+                if (publicGroups.isNotEmpty()) {
+                    provinces.addAll(publicGroups)
+                }
                 reindexProvinces()
+                val totalDirect = directGroups.sumOf { it.vods.size }
                 val totalExtra = publicGroups.sumOf { it.vods.size }
-                AppLog.i(TAG, "已合并公开免费 IPTV 源：${publicGroups.size} 组 / $totalExtra 频道")
+                AppLog.i(TAG, "已合并频道源：官方直连 ${directGroups.size} 组/$totalDirect 频道，M3U ${publicGroups.size} 组/$totalExtra 频道")
+                if (!lastUrl.isNullOrBlank() && LivePlatformRegistry.isPlatformUrl(lastUrl) && activePlayGeneration <= 1) {
+                    val savedVod = directGroups.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
+                    if (savedVod != null) {
+                        currentVod = savedVod
+                        playCurrent()
+                    }
+                }
                 if (isChannelMenuShowing) {
                     groupAdapter.submitList(provinces.toList())
                 }
@@ -516,11 +541,35 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val gen = ++activePlayGeneration
         sniffResolvedForGen = -1
         currentDirectLineIndex = 0
+        currentDirectReferer = null
+        currentDirectOrigin = null
         exitSystemWebFallback()
 
         binding.progressBar.visibility = View.VISIBLE
         showLiveName(vod.name)
         appSettings.putStringAsync(KEY_LAST_CHANNEL_URL, vod.url)
+
+        if (LivePlatformRegistry.isPlatformUrl(vod.url)) {
+            AppLog.i(TAG, "playCurrent[官方直连解析]: ${vod.name} (${vod.url})")
+            activityScope.launch {
+                val resolved = withContext(Dispatchers.IO) {
+                    LivePlatformRegistry.resolveIfPlatformUrl(vod.url)
+                }
+                if (gen != activePlayGeneration || isFinishing || isDestroyed) return@launch
+                if (resolved != null && resolved.urls.isNotEmpty()) {
+                    vod.backupUrls = resolved.urls.toMutableList()
+                    currentDirectLineIndex = 0
+                    currentDirectReferer = resolved.referer
+                    currentDirectOrigin = resolved.origin
+                    AppLog.i(TAG, "官方直连解析成功: ${vod.name} 共 ${resolved.urls.size} 条官方线路")
+                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin)
+                } else {
+                    binding.progressBar.visibility = View.GONE
+                    Toast.makeText(this@MarmotLiveActivity, "该直播间已下播或暂不可用，请切换其他频道", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
 
         val channelId = extractCctvChannelId(vod.url)
         if (channelId != null && !vod.isDirectStream) {
@@ -533,7 +582,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             val urls = if (vod.backupUrls.isNotEmpty()) vod.backupUrls else listOf(vod.url)
             val targetUrl = urls.getOrNull(currentDirectLineIndex) ?: vod.url
             AppLog.i(TAG, "playCurrent[公开直连]: ${vod.name} 线路 1/${urls.size} url=${targetUrl.take(90)}")
-            playNativeStream(targetUrl, referer = null, origin = null)
+            playNativeStream(targetUrl, referer = currentDirectReferer, origin = currentDirectOrigin)
         }
     }
 
@@ -588,7 +637,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val nextUrl = urls[nextIdx]
         AppLog.i(TAG, "自动切备用线路 (${reason}): ${vod.name} -> 线路 ${nextIdx + 1}/${urls.size}")
         showLiveName("${vod.name} · 线路 ${nextIdx + 1}/${urls.size}")
-        playNativeStream(nextUrl, referer = null, origin = null)
+        playNativeStream(nextUrl, referer = currentDirectReferer, origin = currentDirectOrigin)
         return true
     }
 

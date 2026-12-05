@@ -108,6 +108,11 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.15 — Direct Huya Live Aggregation (Watch Together / ACG / Hot)
+
+- **Pluggable Direct Platform Architecture (`LivePlatformProvider`)**: Fetches live rooms directly from official public endpoints instead of flaky third-party M3U relays, placing **Huya Watch Together (24/7 movies & anime)**, **Huya ACG**, and **Huya Hot** right at the top of the Channels menu.
+- **On-Demand Multi-CDN Official Streams**: Signs fresh AL/TX/HS HLS & FLV streams on demand with native Media3 hardware decoding while keeping custom M3U subscriptions intact.
+
 ## 🆕 v4.0.14 — Fixed Channel List Long-Press Focus Escape & Prioritized Huya Carousels
 
 > ### 🎯 Rock-Solid D-Pad Scrolling · High-Reliability Huya Carousel & Esports Groups First
@@ -284,6 +289,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.15 | 2026-12-05 | 🚀 **Direct Huya Live Aggregation** — pluggable LivePlatformProvider · live Huya Watch Together / ACG / Hot with on-demand multi-CDN HLS/FLV · custom M3U preserved |
 | v4.0.14 | 2026-12-05 | 🎯 **Fixed Channel Focus Escape & Huya Top Groups** — rock-solid FocusLockRecyclerView D-Pad repeat · Huya carousels prioritized |
 | v4.0.13 | 2026-12-05 | 📺 **"Channels" Rename & Custom M3U Subscriptions** — clean UI naming · custom M3U URL input in Settings · IPv4-first curated streams |
 | v4.0.12 | 2026-12-05 | 🎬 **Restored Animation/Movie Groups & Audio-Only Fix** — v4.0.8 groups restored · targeted ad-IP block · non-IDR TS fix & no-video auto-switch |
