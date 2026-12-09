@@ -108,6 +108,11 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.20 — Full CCTV-1~17 Direct HD Coverage & Dead IPTV Host Filtering
+
+- **Filtered Unreachable Dead/Campus IPTV Hosts**: Excluded dead hosts from `IptvM3uParser` so channels like CCTV-13 never stall waiting on 40s socket timeouts.
+- **Full CCTV-1~17 Direct HD Native Decode**: Automatically propagates the active UA-authenticated direct CCTV template across all CCTV channels (`CCTV-1` through `CCTV-17` and `CCTV-5+`), enabling instant <1s HD hardware playback without WebView buffering.
+
 ## 🆕 v4.0.19 — Upgraded All Huya Carousel/Esports Streams to Official WUP Long-Lived Tokens + Fixed CCTV Direct Playback & Per-URL User-Agent
 
 - **All Huya M3U Carousel & Esports Channels Upgraded to Zero-Cutoff Engine**: `HuyaDirectProvider` now intercepts `/huya/<roomId>` and `huya.com/<roomId>` URLs from M3U playlists and resolves them via official WUP `huya_pc_exe` + `HYSDK` UA + H.264 (with automatic fallback to the original M3U URL), eliminating the ~120s CDN disconnect cycle across all movies, TV dramas, and anime in Huya carousel groups.
@@ -309,6 +314,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.20 | 2026-12-09 | 🔧 **Full CCTV-1~17 Direct HD** — Filtered dead IPTV hosts · full CCTV-1~17 instant native H.264 playback |
 | v4.0.19 | 2026-12-09 | 🔧 **Huya M3U Zero-Cutoff + CCTV Direct Fix** — Auto-upgrade `/huya/<id>` M3U streams to WUP `huya_pc_exe` · per-URL `http-user-agent` forwarding · instant native CCTV direct HLS |
 | v4.0.18 | 2026-12-09 | 🔧 **Fixed HLS/CCTV Green Screen** — IDR keyframe alignment · true `onRenderedFirstFrame` 5s fallback · `cctvchild` → CCTV14 mapping |
 | v4.0.17 | 2026-12-09 | 🔧 **Fixed 2-Min Huya Cutoff** — Upgraded to WUP `huya_pc_exe` long-lived token + `HYSDK` UA · tuned 5s–25s live buffer |

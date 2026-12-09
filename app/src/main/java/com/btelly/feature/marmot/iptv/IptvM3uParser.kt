@@ -33,7 +33,11 @@ object IptvM3uParser {
         "38.75.136.",
         "204.12.221.",
         "74.91.26.",
-        "198.204.228."
+        "198.204.228.",
+        "148.135.93.213",
+        "iptv.huuc.edu.cn",
+        "175.8.28.207",
+        "t.061899.xyz"
     )
     private const val MAX_URLS_PER_CHANNEL = 6
 

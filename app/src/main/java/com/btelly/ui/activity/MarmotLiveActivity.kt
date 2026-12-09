@@ -807,6 +807,27 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 val idx = preferredGroupOrder.indexOf(g.name)
                 if (idx >= 0) idx else preferredGroupOrder.size
             }
+        // 查找同一订阅源中已带专用 UA 的高速央视直连模板（如 .../live.php?id=CCTV1），用于补齐缺失该线路的 CCTV 频道
+        var uaTemplatePrefix: String? = null
+        var uaTemplateValue: String? = null
+        outer@ for (group in directGroups) {
+            for (cand in group.vods) {
+                for ((u, ua) in cand.urlUserAgents) {
+                    val idx = u.indexOf("?id=CCTV", ignoreCase = true)
+                    if (idx > 0 && ua.isNotBlank()) {
+                        uaTemplatePrefix = u.substring(0, idx + 4)
+                        uaTemplateValue = ua
+                        break@outer
+                    }
+                }
+            }
+        }
+        val targetTag = when {
+            isPlus -> "CCTV5p"
+            num != null -> "CCTV$num"
+            else -> null
+        }
+
         for (group in directGroups) {
             val match = group.vods.firstOrNull { cand ->
                 if (!cand.isDirectStream) return@firstOrNull false
@@ -820,7 +841,26 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     else -> n == lowerId
                 }
             }
-            if (match != null) return match
+            if (match != null) {
+                if (uaTemplatePrefix != null && uaTemplateValue != null && targetTag != null && match.urlUserAgents.isEmpty()) {
+                    val synthUrl = "$uaTemplatePrefix$targetTag"
+                    return Vod(name = match.name, url = synthUrl).apply {
+                        isDirectStream = true
+                        backupUrls = (listOf(synthUrl) + match.backupUrls).distinct().toMutableList()
+                        urlUserAgents.putAll(match.urlUserAgents)
+                        urlUserAgents[synthUrl] = uaTemplateValue
+                    }
+                }
+                return match
+            }
+        }
+        if (uaTemplatePrefix != null && uaTemplateValue != null && targetTag != null) {
+            val synthUrl = "$uaTemplatePrefix$targetTag"
+            return Vod(name = targetTag, url = synthUrl).apply {
+                isDirectStream = true
+                backupUrls = mutableListOf(synthUrl)
+                urlUserAgents[synthUrl] = uaTemplateValue
+            }
         }
         return null
     }

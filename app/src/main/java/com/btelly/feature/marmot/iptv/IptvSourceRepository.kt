@@ -19,8 +19,8 @@ object IptvSourceRepository {
     private const val PREF_NAME = "btelly_channel_source"
     private const val KEY_CUSTOM_M3U_URL = "custom_m3u_url"
 
-    private const val CACHE_FILE_DEFAULT = "btelly_v419_default.m3u"
-    private const val CACHE_FILE_CUSTOM = "btelly_v419_custom.m3u"
+    private const val CACHE_FILE_DEFAULT = "btelly_v420_default.m3u"
+    private const val CACHE_FILE_CUSTOM = "btelly_v420_custom.m3u"
     private val LEGACY_CACHES = listOf(
         "btelly_public_iptv_cache.m3u",
         "btelly_public_iptv_cache_v2.m3u",
@@ -33,7 +33,9 @@ object IptvSourceRepository {
         "btelly_v413_default.m3u",
         "btelly_v413_custom.m3u",
         "btelly_v414_default.m3u",
-        "btelly_v414_custom.m3u"
+        "btelly_v414_custom.m3u",
+        "btelly_v419_default.m3u",
+        "btelly_v419_custom.m3u"
     )
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
 

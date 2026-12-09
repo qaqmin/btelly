@@ -105,6 +105,10 @@ MVVM + Koin 아키텍처와 청록빛 계열의 다크 자체 디자인 언어�
 기기 정보 & 업데이트 확인
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.20 — CCTV-1~17 전체 채널 HD 직결 보완 및 불통 IPTV 노드 자동 필터링
+
+- **불통/타임아웃 IPTV 노드 자동 차단** 및 전체 CCTV 채널에 고화질 네이티브 H.264 직결 템플릿 자동 보완으로 CCTV-1~17 즉시 하드웨어 디코딩 재생 지원.
+
 ## 🆕 v4.0.19 — Huya 순환 채널 전체 공식 장시간 토큰 업그레이드 + CCTV 직접 재생 및 UA 전달 수정
 
 - **Huya M3U 영화/드라마/애니 120초 끊김 완전 해결**: M3U의 `/huya/<roomId>` 링크를 자동 감지해 공식 WUP `huya_pc_exe` + `HYSDK` UA + H.264 엔진으로 전환(원본 URL 폴백 유지).
