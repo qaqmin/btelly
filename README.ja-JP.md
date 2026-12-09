@@ -105,6 +105,11 @@ MVVM + Koin アーキテクチャ、青碧を基調としたダークな独自�
 本機について & 更新を確認
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.18 — 一部 CCTV/HLS チャンネルの緑画面・映像なし問題を修正
+
+- **HLS ハードウェアデコード緑画面を解消**：`HlsMediaSource` から `FLAG_ALLOW_NON_IDR_KEYFRAMES` を削除し、`allowChunklessPreparation` を無効化して IDR キーフレーム同期後に描画開始。
+- **実フレーム監視と `cctvchild` マッピング修正**：`onRenderedFirstFrame` による 5 秒無映像フォールバックを CCTV にも適用し、`cctvchild` を `CCTV14` に正しくマッピング。
+
 ## 🆕 v4.0.17 — Huya ライブの2分周期再バッファリングを根治（WUP PC 長期トークン + HYSDK UA）
 
 - **2分ごとの CDN 切断を解消**：ミニプログラム向け `tars_mp` 署名（約 120 秒で CDN 側から切断）から、公式 WUP `getCdnTokenInfoEx` の PC クライアント長期トークン（`ctype=huya_pc_exe` + `rotl64(uid)` + `&codec=264` + 公式 `HYSDK` User-Agent）へアップグレード。

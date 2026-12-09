@@ -105,6 +105,11 @@ MVVM + Koin 아키텍처와 청록빛 계열의 다크 자체 디자인 언어�
 기기 정보 & 업데이트 확인
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.18 — 일부 CCTV/HLS 채널 하드웨어 디코딩 녹색 화면 및 무화면 수정
+
+- **HLS 녹색 화면 해소**: `HlsMediaSource`에서 `FLAG_ALLOW_NON_IDR_KEYFRAMES`를 제거하고 `allowChunklessPreparation`을 비활성화하여 IDR 키프레임 정렬 후 렌더링.
+- **실제 첫 프레임 감시 및 `cctvchild` 매핑 보완**: `onRenderedFirstFrame` 기반 5초 무화면 자동 폴백을 CCTV 채널까지 확장하고 `cctvchild` → `CCTV14` 매핑 수정.
+
 ## 🆕 v4.0.17 — Huya 라이브 2분 주기 재버퍼링 근본 해결 (WUP PC 장기 토큰 + HYSDK UA)
 
 - **2분마다 끊기는 CDN 차단 해소**: 미니프로그램 `tars_mp` 서명(약 120초마다 CDN EOF 종료)에서 공식 WUP `getCdnTokenInfoEx` PC 클라이언트 장기 토큰(`ctype=huya_pc_exe` + `rotl64(uid)` + `&codec=264` + 공식 `HYSDK` User-Agent)으로 업그레이드.

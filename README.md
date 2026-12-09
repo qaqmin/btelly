@@ -108,6 +108,11 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.18 — Fixed HLS/CCTV Hardware-Decode Green Screen & No-Frame Fallback
+
+- **Eliminated HLS Green Screen**: Removed `FLAG_ALLOW_NON_IDR_KEYFRAMES` and disabled `allowChunklessPreparation` on `HlsMediaSource` so hardware decoders wait for a clean IDR keyframe before rendering.
+- **True `onRenderedFirstFrame` Watchdog & `cctvchild` Mapping**: Switched no-video detection to `onRenderedFirstFrame()` with 5-second automatic fallback for both direct streams and CCTV channels, and mapped `cctvchild` to `CCTV14`.
+
 ## 🆕 v4.0.17 — Eliminated 2-Minute Periodic Huya Rebuffer (WUP PC Long-Lived Token + HYSDK UA)
 
 - **Zero 2-Minute CDN Cutoffs**: Upgraded Huya direct stream signing from the mini-program `tars_mp` token (which Huya CDN terminates with EOF every ~120s) to the official WUP `getCdnTokenInfoEx` PC client token (`ctype=huya_pc_exe`, `rotl64(uid)`, `&codec=264`, and official `HYSDK` User-Agent), with automatic fallback preserved.
@@ -299,6 +304,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.18 | 2026-12-09 | 🔧 **Fixed HLS/CCTV Green Screen** — IDR keyframe alignment · true `onRenderedFirstFrame` 5s fallback · `cctvchild` → CCTV14 mapping |
 | v4.0.17 | 2026-12-09 | 🔧 **Fixed 2-Min Huya Cutoff** — Upgraded to WUP `huya_pc_exe` long-lived token + `HYSDK` UA · tuned 5s–25s live buffer |
 | v4.0.16 | 2026-12-09 | 🔧 **Fixed Huya Playback Freeze** — FLV-first continuous streams · 9s stall watchdog with auto URL re-signing · window keep-screen-on |
 | v4.0.15 | 2026-12-05 | 🚀 **Direct Huya Live Aggregation** — pluggable LivePlatformProvider · live Huya Watch Together / ACG / Hot with on-demand multi-CDN HLS/FLV · custom M3U preserved |

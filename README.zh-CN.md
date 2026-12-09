@@ -110,6 +110,11 @@ MVVM + Koin 架构，青碧深色自有设计语言。专为电视遥控器与�
 关于本机 & 检查更新
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.18 — 修复部分 CCTV/HLS 频道硬解绿屏与无首帧无画面问题
+
+- **消除 HLS 非关键帧硬解绿屏**：`HlsMediaSource` 改用标准关键帧对齐解析（移除 `FLAG_ALLOW_NON_IDR_KEYFRAMES` 并关闭 `allowChunklessPreparation`），修复部分硬件解码器播央视/IPTV HLS 流时出现绿屏无画面的问题。
+- **真实首帧看门狗 + `CCTV-14` 映射补全**：将无画面检测升级为真实 `onRenderedFirstFrame` 回调，5 秒未出画自动切线或回退官方 WebView，同时修复 `cctvchild`（CCTV-14 少儿）回退映射。
+
 ## 🆕 v4.0.17 — 根治虎牙直连每 2 分钟断流重连（升级官方 WUP PC 长连接令牌 + HYSDK UA）
 
 - **彻底告别每 2 分钟重连缓冲**：升级虎牙直连签名通道，通过官方 WUP `getCdnTokenInfoEx` 申请 `huya_pc_exe` PC 客户端长连接令牌（配合 `rotl64(uid)`、`&codec=264` 与官方 `HYSDK` 请求头），彻底消除小程序匿名流约 120 秒被 CDN 主动断开导致的周期性缓冲。
@@ -321,6 +326,7 @@ MVVM + Koin 架构，青碧深色自有设计语言。专为电视遥控器与�
 
 | 版本 / Version | 日期 / Date | 说明 / Description |
 |---|---|---|
+| v4.0.18 | 2026-12-09 | 🔧 **修 CCTV/HLS 硬解绿屏** — 关键帧对齐防绿屏 · 升级 `onRenderedFirstFrame` 5 秒无画自动回退 · 补全 CCTV-14 映射 |
 | v4.0.17 | 2026-12-09 | 🔧 **根治虎牙每 2 分钟断流** — 升级 WUP `huya_pc_exe` 长连接令牌与 `HYSDK` UA · 优化直播缓冲窗口至 5s~25s |
 | v4.0.16 | 2026-12-09 | 🔧 **修虎牙轮播几分钟卡停** — 改用官方 FLV 连续流优先 · 新增 9 秒画面停滞看门狗与自动重签续播 · 加固防休眠 |
 | v4.0.15 | 2026-12-05 | 🚀 **虎牙官方直连聚合** — 新增可插拔直播平台直连层，置顶实时「虎牙·一起看 / 二次元 / 热门」官方多 CDN 秒开，保留自定义 M3U |

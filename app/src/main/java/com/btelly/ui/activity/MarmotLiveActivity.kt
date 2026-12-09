@@ -165,8 +165,14 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     private val noVideoWatchdogRunnable = Runnable {
         val vod = currentVod ?: return@Runnable
-        if (!hasVideoFrame && vod.isDirectStream && tryNextDirectLine(vod, reason = "仅有声音无画面")) {
+        if (hasVideoFrame) return@Runnable
+        if (vod.isDirectStream && tryNextDirectLine(vod, reason = "仅有声音无画面")) {
             return@Runnable
+        }
+        val cctvId = extractCctvChannelId(vod.url)
+        if (cctvId != null && !vod.isDirectStream) {
+            AppLog.w(TAG, "CCTV 原生硬解 5 秒未出首帧 (${vod.name})，自动回退官方 WebView 播放")
+            fallbackCctvToSystemWebView(cctvId)
         }
     }
 
@@ -266,7 +272,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                         binding.progressBar.visibility = View.GONE
                         hideVideoCover()
                         if (!hasVideoFrame) {
-                            mainHandler.postDelayed(noVideoWatchdogRunnable, 6_000L)
+                            mainHandler.postDelayed(noVideoWatchdogRunnable, 5_000L)
                         }
                         lastObservedPositionMs = player.currentPosition
                         consecutiveStallTicks = 0
@@ -290,13 +296,17 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 }
             }
 
+            override fun onRenderedFirstFrame() {
+                hasVideoFrame = true
+                mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+                binding.progressBar.visibility = View.GONE
+                hideVideoCover()
+                AppLog.i(TAG, "原生视频首帧渲染完成 (${currentVod?.name})")
+            }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
-                    hasVideoFrame = true
-                    mainHandler.removeCallbacks(noVideoWatchdogRunnable)
-                    binding.progressBar.visibility = View.GONE
-                    hideVideoCover()
-                    AppLog.i(TAG, "原生视频出帧: ${videoSize.width}x${videoSize.height} (${currentVod?.name})")
+                    AppLog.i(TAG, "原生视频分辨率: ${videoSize.width}x${videoSize.height} (${currentVod?.name})")
                 }
             }
 
@@ -650,16 +660,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
         hasVideoFrame = false
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
-        val hlsExtractorFactory = DefaultHlsExtractorFactory(
-            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
-            true
-        )
         val mediaSource = if (lower.contains(".m3u8") || lower.contains("hls")) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             HlsMediaSource.Factory(dataSourceFactory)
-                .setExtractorFactory(hlsExtractorFactory)
-                .setAllowChunklessPreparation(true)
+                .setExtractorFactory(DefaultHlsExtractorFactory())
+                .setAllowChunklessPreparation(false)
                 .createMediaSource(mediaItemBuilder.build())
         } else {
             DefaultMediaSourceFactory(dataSourceFactory)
@@ -754,7 +759,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      */
     private fun fallbackCctvToSystemWebView(channelId: String) {
         // 优先尝试纯净的「央视直连」（IPTV-CN 移动 OTT 源，无广告且支持原生 ExoPlayer 硬解秒开）
-        val num = Regex("""cctv(\d+)""", RegexOption.IGNORE_CASE).find(channelId)?.groupValues?.getOrNull(1)
+        val num = if (channelId.equals("cctvchild", ignoreCase = true)) "14" else Regex("""cctv(\d+)""", RegexOption.IGNORE_CASE).find(channelId)?.groupValues?.getOrNull(1)
         val cleanDirect = provinces.firstOrNull { it.name == "央视直连" }?.vods?.firstOrNull { cand ->
             val n = cand.name.lowercase().replace("-", "").replace(" ", "")
             n == channelId.lowercase() || (num != null && n.startsWith("cctv$num") && (n.length == 4 + num.length || !n[4 + num.length].isDigit()))

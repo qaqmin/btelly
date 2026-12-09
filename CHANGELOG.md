@@ -1,5 +1,11 @@
 # 更新日志
 
+## v4.0.18 (2026-12-09) — 修复部分 CCTV/HLS 频道硬解绿屏与无首帧卡死（对齐 IDR 关键帧 + 首帧看门狗）
+
+- **修复部分电视盒子播 HLS/CCTV 频道出现绿屏的问题**：移除 `DefaultHlsExtractorFactory` 中的 `FLAG_ALLOW_NON_IDR_KEYFRAMES` 并关闭无分片预解析（`allowChunklessPreparation = false`），确保硬件解码器在首个完整 IDR 关键帧到达后再开始输出，避免非关键帧导致绿屏或花屏。
+- **改用真实 `onRenderedFirstFrame` 驱动无画面看门狗**：仅在真正渲染出首帧时才标记出画；若 `STATE_READY` 持续 5 秒仍未出首帧，直连流自动切备用线路，央视流自动回退官方 WebView 兜底。
+- **补全 `cctvchild` → `CCTV14` 频道号映射**：修复 `CCTV-14 少儿` 在异常回退时无法匹配对应频道编号的问题。
+
 ## v4.0.17 (2026-12-09) — 根治虎牙直连每 2 分钟周期性断流重连（升级 WUP PC 长连接令牌 + HYSDK UA）
 
 - **根治虎牙每 ~120 秒断流缓冲问题**：将虎牙直连签名从小程序接口（`ctype=tars_mp`，CDN 会对匿名长连接在 ~120 秒处主动下发 EOF）升级为官方 WUP `getCdnTokenInfoEx` 协议获取的 PC 客户端长连接令牌（`ctype=huya_pc_exe` + `rotl64(uid)` + `&codec=264`），同时保留原有线路作为兜底。
