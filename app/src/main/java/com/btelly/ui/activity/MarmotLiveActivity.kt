@@ -144,6 +144,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var consecutiveStallTicks = 0
     private var autoRecoverAttempts = 0
     private val maxAutoRecoverAttempts = 5
+    private var triedDirectCctvForGen = -1
 
     private val cctvQualityProvider = CctvQualityProvider { playCurrent() }
     private var exitTime: Long = 0
@@ -609,19 +610,29 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
         if (LivePlatformRegistry.isPlatformUrl(vod.url)) {
             AppLog.i(TAG, "playCurrent[官方直连解析]: ${vod.name} (${vod.url})")
+            val httpFallbacks = (listOf(vod.url) + vod.backupUrls)
+                .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+                .distinct()
             activityScope.launch {
                 val resolved = withContext(Dispatchers.IO) {
                     LivePlatformRegistry.resolveIfPlatformUrl(vod.url)
                 }
                 if (gen != activePlayGeneration || isFinishing || isDestroyed) return@launch
                 if (resolved != null && resolved.urls.isNotEmpty()) {
-                    vod.backupUrls = resolved.urls.toMutableList()
+                    val merged = (resolved.urls + httpFallbacks).distinct().toMutableList()
+                    vod.backupUrls = merged
                     currentDirectLineIndex = 0
                     currentDirectReferer = resolved.referer
                     currentDirectOrigin = resolved.origin
                     currentDirectUserAgent = resolved.userAgent
-                    AppLog.i(TAG, "官方直连解析成功: ${vod.name} 共 ${resolved.urls.size} 条官方线路")
-                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin, userAgent = resolved.userAgent)
+                    AppLog.i(TAG, "官方直连解析成功: ${vod.name} 共 ${resolved.urls.size} 条官方线路 (+${httpFallbacks.size} 兜底)")
+                    playNativeStream(merged.first(), referer = resolved.referer, origin = resolved.origin, userAgent = resolved.userAgent)
+                } else if (httpFallbacks.isNotEmpty()) {
+                    vod.backupUrls = httpFallbacks.toMutableList()
+                    currentDirectLineIndex = 0
+                    val targetUrl = httpFallbacks.first()
+                    AppLog.w(TAG, "官方直连解析未命中，回退原 M3U 线路: ${vod.name} url=${targetUrl.take(90)}")
+                    playNativeStream(targetUrl, referer = null, origin = null, userAgent = vod.urlUserAgents[targetUrl])
                 } else {
                     binding.progressBar.visibility = View.GONE
                     Toast.makeText(this@MarmotLiveActivity, "该直播间已下播或暂不可用，请切换其他频道", Toast.LENGTH_SHORT).show()
@@ -632,7 +643,20 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
         val channelId = extractCctvChannelId(vod.url)
         if (channelId != null && !vod.isDirectStream) {
-            AppLog.i(TAG, "playCurrent[CCTV原生硬解]: channelId=$channelId quality=${cctvQualityProvider.current.label}")
+            val cleanDirect = findDirectCctvVod(channelId)
+            if (cleanDirect != null) {
+                triedDirectCctvForGen = gen
+                val directUrls = if (cleanDirect.backupUrls.isNotEmpty()) cleanDirect.backupUrls else listOf(cleanDirect.url)
+                val targetUrl = directUrls.first()
+                vod.backupUrls = directUrls.toMutableList()
+                vod.urlUserAgents.putAll(cleanDirect.urlUserAgents)
+                currentDirectLineIndex = 0
+                val ua = cleanDirect.urlUserAgents[targetUrl]
+                AppLog.i(TAG, "playCurrent[CCTV优先直连硬解]: $channelId -> ${cleanDirect.name} url=${targetUrl.take(90)} ua=${ua ?: "default"}")
+                playNativeStream(targetUrl, referer = null, origin = null, userAgent = ua)
+                return
+            }
+            AppLog.i(TAG, "playCurrent[CCTV官网嗅探硬解]: channelId=$channelId quality=${cctvQualityProvider.current.label}")
             val baseUrl = "https://tv.cctv.com/live/$channelId/m/#btelly-cctv-native"
             val html = buildCctvPlayerHtml(channelId, cctvQualityProvider.current.br)
             mainHandler.postDelayed(sniffTimeoutRunnable, SNIFF_TIMEOUT_MS)
@@ -640,8 +664,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         } else {
             val urls = if (vod.backupUrls.isNotEmpty()) vod.backupUrls else listOf(vod.url)
             val targetUrl = urls.getOrNull(currentDirectLineIndex) ?: vod.url
+            val ua = vod.urlUserAgents[targetUrl] ?: currentDirectUserAgent
             AppLog.i(TAG, "playCurrent[公开直连]: ${vod.name} 线路 1/${urls.size} url=${targetUrl.take(90)}")
-            playNativeStream(targetUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = currentDirectUserAgent)
+            playNativeStream(targetUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = ua)
         }
     }
 
@@ -660,7 +685,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
         hasVideoFrame = false
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
-        val mediaSource = if (lower.contains(".m3u8") || lower.contains("hls")) {
+        val mediaSource = if (lower.contains(".m3u8") || lower.contains("hls") || lower.contains("/live.php")) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             HlsMediaSource.Factory(dataSourceFactory)
                 .setExtractorFactory(DefaultHlsExtractorFactory())
@@ -689,9 +714,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         if (nextIdx >= urls.size) return false
         currentDirectLineIndex = nextIdx
         val nextUrl = urls[nextIdx]
+        val ua = vod.urlUserAgents[nextUrl] ?: currentDirectUserAgent
         AppLog.i(TAG, "自动切备用线路 (${reason}): ${vod.name} -> 线路 ${nextIdx + 1}/${urls.size}")
         showLiveName("${vod.name} · 线路 ${nextIdx + 1}/${urls.size}")
-        playNativeStream(nextUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = currentDirectUserAgent)
+        playNativeStream(nextUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = ua)
         return true
     }
 
@@ -711,6 +737,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             AppLog.i(TAG, "官方直连流异常 ($reason)，第 $autoRecoverAttempts 次自动重新签发并续播: ${vod.name}")
             binding.progressBar.visibility = View.VISIBLE
             showLiveName("${vod.name} · 自动重连中")
+            val httpFallbacks = (listOf(vod.url) + vod.backupUrls)
+                .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+                .distinct()
             activityScope.launch {
                 kotlinx.coroutines.delay(1_200L)
                 val resolved = withContext(Dispatchers.IO) {
@@ -718,12 +747,18 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 }
                 if (gen != activePlayGeneration || isFinishing || isDestroyed) return@launch
                 if (resolved != null && resolved.urls.isNotEmpty()) {
-                    vod.backupUrls = resolved.urls.toMutableList()
+                    val merged = (resolved.urls + httpFallbacks).distinct().toMutableList()
+                    vod.backupUrls = merged
                     currentDirectLineIndex = 0
                     currentDirectReferer = resolved.referer
                     currentDirectOrigin = resolved.origin
                     currentDirectUserAgent = resolved.userAgent
-                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin, userAgent = resolved.userAgent)
+                    playNativeStream(merged.first(), referer = resolved.referer, origin = resolved.origin, userAgent = resolved.userAgent)
+                } else if (httpFallbacks.isNotEmpty()) {
+                    vod.backupUrls = httpFallbacks.toMutableList()
+                    currentDirectLineIndex = 0
+                    val firstHttp = httpFallbacks.first()
+                    playNativeStream(firstHttp, referer = null, origin = null, userAgent = vod.urlUserAgents[firstHttp])
                 } else {
                     binding.progressBar.visibility = View.GONE
                     Toast.makeText(this@MarmotLiveActivity, "该直播间已下播或暂不可用，请切换其他频道", Toast.LENGTH_SHORT).show()
@@ -734,9 +769,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val urls = if (vod.backupUrls.isNotEmpty()) vod.backupUrls else listOf(vod.url)
         val firstUrl = urls.firstOrNull() ?: return false
         currentDirectLineIndex = 0
+        val ua = vod.urlUserAgents[firstUrl] ?: currentDirectUserAgent
         AppLog.i(TAG, "M3U 直播流异常 ($reason)，第 $autoRecoverAttempts 次自动重连: ${vod.name}")
         showLiveName("${vod.name} · 自动重连中")
-        playNativeStream(firstUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = currentDirectUserAgent)
+        playNativeStream(firstUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = ua)
         return true
     }
 
@@ -757,20 +793,60 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * 当个别央视 CDN 节点对 ExoPlayer 返回 403/防盗链校验时，直接切到**系统原生 WebView**
      * （绝不启用 X5 TBS，绝不回退任何第三方野源）播放官方 `tv.cctv.com` 直播页。
      */
-    private fun fallbackCctvToSystemWebView(channelId: String) {
-        // 优先尝试纯净的「央视直连」（IPTV-CN 移动 OTT 源，无广告且支持原生 ExoPlayer 硬解秒开）
-        val num = if (channelId.equals("cctvchild", ignoreCase = true)) "14" else Regex("""cctv(\d+)""", RegexOption.IGNORE_CASE).find(channelId)?.groupValues?.getOrNull(1)
-        val cleanDirect = provinces.firstOrNull { it.name == "央视直连" }?.vods?.firstOrNull { cand ->
-            val n = cand.name.lowercase().replace("-", "").replace(" ", "")
-            n == channelId.lowercase() || (num != null && n.startsWith("cctv$num") && (n.length == 4 + num.length || !n[4 + num.length].isDigit()))
+    private fun findDirectCctvVod(channelId: String): Vod? {
+        val lowerId = channelId.lowercase()
+        val isPlus = lowerId.contains("5plus") || lowerId.contains("5+")
+        val num = when {
+            lowerId == "cctvchild" -> "14"
+            isPlus -> "5+"
+            else -> Regex("""cctv(\d+)""", RegexOption.IGNORE_CASE).find(lowerId)?.groupValues?.getOrNull(1)
         }
-        if (cleanDirect != null) {
-            AppLog.i(TAG, "CCTV 官方流受限，自动切换纯净「央视直连」原生硬解: ${cleanDirect.name}")
-            currentVod = cleanDirect
-            currentDirectLineIndex = 0
-            showLiveName(cleanDirect.name)
-            playNativeStream(cleanDirect.url, referer = null, origin = null)
+        val preferredGroupOrder = listOf("综合台", "央视直连", "移动IPTV", "4K 频道")
+        val directGroups = provinces.filter { g -> g.vods.any { it.isDirectStream } }
+            .sortedBy { g ->
+                val idx = preferredGroupOrder.indexOf(g.name)
+                if (idx >= 0) idx else preferredGroupOrder.size
+            }
+        for (group in directGroups) {
+            val match = group.vods.firstOrNull { cand ->
+                if (!cand.isDirectStream) return@firstOrNull false
+                val n = cand.name.lowercase().replace("-", "").replace(" ", "")
+                when {
+                    isPlus -> n.contains("cctv5+") || n.contains("cctv5plus")
+                    num != null -> {
+                        if (n.contains("cctv5+") || n.contains("cctv5plus")) return@firstOrNull false
+                        n.startsWith("cctv$num") && (n.length == 4 + num.length || !n[4 + num.length].isDigit())
+                    }
+                    else -> n == lowerId
+                }
+            }
+            if (match != null) return match
+        }
+        return null
+    }
+
+    private fun fallbackCctvToSystemWebView(channelId: String) {
+        // 若尚未尝试同台 IPTV 央视直连源（综合台 / 移动IPTV），先尝试原生硬解秒开（含专用 UA）
+        val vod = currentVod
+        if (vod != null && triedDirectCctvForGen == activePlayGeneration && tryNextDirectLine(vod, reason = "CCTV直连切备用线")) {
             return
+        }
+        if (triedDirectCctvForGen != activePlayGeneration) {
+            val cleanDirect = findDirectCctvVod(channelId)
+            if (cleanDirect != null) {
+                triedDirectCctvForGen = activePlayGeneration
+                val directUrls = if (cleanDirect.backupUrls.isNotEmpty()) cleanDirect.backupUrls else listOf(cleanDirect.url)
+                val targetUrl = directUrls.first()
+                if (vod != null) {
+                    vod.backupUrls = directUrls.toMutableList()
+                    vod.urlUserAgents.putAll(cleanDirect.urlUserAgents)
+                }
+                currentDirectLineIndex = 0
+                showLiveName(cleanDirect.name)
+                AppLog.i(TAG, "CCTV 官方流受限，自动切换纯净「综合台」原生硬解: ${cleanDirect.name}")
+                playNativeStream(targetUrl, referer = null, origin = null, userAgent = cleanDirect.urlUserAgents[targetUrl])
+                return
+            }
         }
 
         // 兜底：切至系统原生 WebView（非 X5）播放官方页

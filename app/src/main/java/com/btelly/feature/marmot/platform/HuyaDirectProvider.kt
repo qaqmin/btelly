@@ -28,6 +28,7 @@ object HuyaDirectProvider : LivePlatformProvider {
 
     private const val TAG = "HuyaDirectProvider"
     private const val URL_SCHEME = "huya://"
+    private val HUYA_WEB_OR_PROXY_REGEX = Regex("""(?:/huya/|huya\.com/)(\d+)(?:[/?#]|$)""", RegexOption.IGNORE_CASE)
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     internal const val HYSDK_USER_AGENT =
@@ -67,12 +68,16 @@ object HuyaDirectProvider : LivePlatformProvider {
     override val id: String = "huya"
     override val displayName: String = "虎牙官方直连"
 
-    override fun supportsUrl(url: String): Boolean = url.startsWith(URL_SCHEME, ignoreCase = true)
+    override fun supportsUrl(url: String): Boolean = extractRoomId(url) != null
 
     fun extractRoomId(url: String): String? {
-        if (!supportsUrl(url)) return null
-        val rid = url.substring(URL_SCHEME.length).trim().substringBefore('?').substringBefore('/')
-        return rid.takeIf { it.isNotBlank() && it.all(Char::isDigit) }
+        val trimmed = url.trim()
+        if (trimmed.startsWith(URL_SCHEME, ignoreCase = true)) {
+            val rid = trimmed.substring(URL_SCHEME.length).trim().substringBefore('?').substringBefore('/')
+            return rid.takeIf { it.isNotBlank() && it.all(Char::isDigit) }
+        }
+        val match = HUYA_WEB_OR_PROXY_REGEX.find(trimmed) ?: return null
+        return match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() && it.all(Char::isDigit) }
     }
 
     override fun loadGroups(context: Context, forceRefresh: Boolean): List<Live> {

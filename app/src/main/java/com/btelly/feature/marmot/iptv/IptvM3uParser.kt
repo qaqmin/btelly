@@ -13,10 +13,12 @@ object IptvM3uParser {
     data class ParsedChannel(
         val group: String,
         val name: String,
-        val urls: List<String>
+        val urls: List<String>,
+        val urlUserAgents: Map<String, String> = emptyMap()
     )
 
     private val GROUP_REGEX = Regex("""group-title="([^"]*)"""")
+    private val USER_AGENT_REGEX = Regex("""http-user-agent="([^"]*)"""", RegexOption.IGNORE_CASE)
     private val IPV6_HOST_REGEX = Regex("""^https?://\[[0-9a-fA-F:]+\]""")
     private val SKIP_GROUP_KEYWORDS = listOf("更新", "时间", "公告", "说明", "测试", "update", "notice", "港澳代理", "国际频道", "春晚")
 
@@ -39,9 +41,11 @@ object IptvM3uParser {
         if (content.isBlank()) return emptyList()
         val lines = content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val aggregated = LinkedHashMap<String, Triple<String, String, LinkedHashSet<String>>>()
+        val uaByChannelKey = HashMap<String, LinkedHashMap<String, String>>()
 
         var pendingRawGroup: String? = null
         var pendingName: String? = null
+        var pendingUserAgent: String? = null
 
         for (line in lines) {
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
@@ -53,15 +57,22 @@ object IptvM3uParser {
                 if (rawName.isNotEmpty() && !blocked && !shouldSkipGroup(rawGroup)) {
                     pendingRawGroup = rawGroup
                     pendingName = cleanChannelName(rawName)
+                    pendingUserAgent = USER_AGENT_REGEX.find(line)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
                 } else {
                     pendingRawGroup = null
                     pendingName = null
+                    pendingUserAgent = null
                 }
+            } else if (line.startsWith("#EXTVLCOPT:http-user-agent=", ignoreCase = true)) {
+                val optUa = line.substringAfter('=').trim()
+                if (optUa.isNotEmpty()) pendingUserAgent = optUa
             } else if (!line.startsWith("#")) {
                 val rawGroup = pendingRawGroup
                 val name = pendingName
+                val ua = pendingUserAgent
                 pendingRawGroup = null
                 pendingName = null
+                pendingUserAgent = null
                 if (rawGroup != null && name != null && isCleanUrl(line)) {
                     val normGroup = normalizeGroupName(rawGroup, name, line)
                     if (onlyGroups == null || normGroup in onlyGroups) {
@@ -69,19 +80,26 @@ object IptvM3uParser {
                         val entry = aggregated.getOrPut(key) { Triple(normGroup, name, LinkedHashSet()) }
                         if (entry.third.size < MAX_URLS_PER_CHANNEL * 2) {
                             entry.third.add(line)
+                            if (!ua.isNullOrBlank()) {
+                                uaByChannelKey.getOrPut(key) { LinkedHashMap() }[line] = ua
+                            }
                         }
                     }
                 }
             }
         }
 
-        return aggregated.values.map { (group, name, urls) ->
-            // 虎牙直连与 IPv4 线路优先排在前面
+        return aggregated.entries.map { (key, triple) ->
+            val (group, name, urls) = triple
+            val uaMap = uaByChannelKey[key].orEmpty()
+            // 虎牙直连、带专用 UA 的高速线路与 IPv4 线路优先排在前面
             val sorted = urls.sortedWith(
                 compareBy<String> { if (isIpv6Url(it)) 1 else 0 }
                     .thenBy { if (it.lowercase().contains("/huya/")) 0 else 1 }
+                    .thenBy { if (uaMap.containsKey(it)) 0 else 1 }
             ).take(MAX_URLS_PER_CHANNEL)
-            ParsedChannel(group = group, name = name, urls = sorted)
+            val keptUas = sorted.mapNotNull { u -> uaMap[u]?.let { u to it } }.toMap()
+            ParsedChannel(group = group, name = name, urls = sorted, urlUserAgents = keptUas)
         }
     }
 

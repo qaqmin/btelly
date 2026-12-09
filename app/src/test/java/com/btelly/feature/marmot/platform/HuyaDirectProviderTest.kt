@@ -10,10 +10,14 @@ import java.util.Base64
 class HuyaDirectProviderTest {
 
     @Test
-    fun `extractRoomId validates huya scheme and digits`() {
+    fun `extractRoomId validates huya scheme proxy and web urls`() {
         assertEquals("30590779", HuyaDirectProvider.extractRoomId("huya://30590779"))
         assertEquals("11336726", HuyaDirectProvider.extractRoomId("huya://11336726?from=test"))
-        assertNull(HuyaDirectProvider.extractRoomId("https://www.huya.com/30590779"))
+        assertEquals("21277391", HuyaDirectProvider.extractRoomId("https://cdn.ttvb.eu.org/huya/21277391"))
+        assertEquals("11601963", HuyaDirectProvider.extractRoomId("https://live.metshop.top/huya/11601963?foo=bar"))
+        assertEquals("30590779", HuyaDirectProvider.extractRoomId("https://www.huya.com/30590779"))
+        assertTrue(HuyaDirectProvider.supportsUrl("https://cdn.ttvb.eu.org/huya/21277391"))
+        assertNull(HuyaDirectProvider.extractRoomId("https://example.com/live/30590779"))
         assertNull(HuyaDirectProvider.extractRoomId("huya://not_a_number"))
     }
 

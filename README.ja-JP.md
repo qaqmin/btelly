@@ -105,6 +105,11 @@ MVVM + Koin アーキテクチャ、青碧を基調としたダークな独自�
 本機について & 更新を確認
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.19 — Huya ローテーション全チャンネルの公式長接続化 + CCTV 直接再生・UA 透過修正
+
+- **Huya M3U 映画・ドラマ・アニメ全チャンネルの 120 秒切断を根絶**：M3U 内の `/huya/<roomId>` を自動検出し、公式 WUP `huya_pc_exe` + `HYSDK` UA + H.264 で直接解決（元 URL フォールバック付き）。
+- **CCTV チャンネルの再生不可・読み込み停止を修正**：M3U の `http-user-agent` 解析・透過、`ghfast.top` ミラー優先、CCTV 原生 H.264 直接再生の優先化および `/live.php` リダイレクト HLS の IDR キーフレーム整合に対応。
+
 ## 🆕 v4.0.18 — 一部 CCTV/HLS チャンネルの緑画面・映像なし問題を修正
 
 - **HLS ハードウェアデコード緑画面を解消**：`HlsMediaSource` から `FLAG_ALLOW_NON_IDR_KEYFRAMES` を削除し、`allowChunklessPreparation` を無効化して IDR キーフレーム同期後に描画開始。

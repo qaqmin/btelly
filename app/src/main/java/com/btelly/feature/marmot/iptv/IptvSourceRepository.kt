@@ -19,8 +19,8 @@ object IptvSourceRepository {
     private const val PREF_NAME = "btelly_channel_source"
     private const val KEY_CUSTOM_M3U_URL = "custom_m3u_url"
 
-    private const val CACHE_FILE_DEFAULT = "btelly_v414_default.m3u"
-    private const val CACHE_FILE_CUSTOM = "btelly_v414_custom.m3u"
+    private const val CACHE_FILE_DEFAULT = "btelly_v419_default.m3u"
+    private const val CACHE_FILE_CUSTOM = "btelly_v419_custom.m3u"
     private val LEGACY_CACHES = listOf(
         "btelly_public_iptv_cache.m3u",
         "btelly_public_iptv_cache_v2.m3u",
@@ -31,7 +31,9 @@ object IptvSourceRepository {
         "btelly_v412_domestic.m3u",
         "btelly_v412_global.m3u",
         "btelly_v413_default.m3u",
-        "btelly_v413_custom.m3u"
+        "btelly_v413_custom.m3u",
+        "btelly_v414_default.m3u",
+        "btelly_v414_custom.m3u"
     )
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
 
@@ -46,6 +48,7 @@ object IptvSourceRepository {
         BuiltinSource(
             name = "动画/电影/剧场轮播",
             urls = listOf(
+                "https://ghfast.top/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u",
                 "https://gh-proxy.com/https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u",
                 "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u"
             ),
@@ -54,6 +57,7 @@ object IptvSourceRepository {
         BuiltinSource(
             name = "纯 IPv4 精选源 (suxuang)",
             urls = listOf(
+                "https://ghfast.top/https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u",
                 "https://gh-proxy.com/https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u",
                 "https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u"
             ),
@@ -181,7 +185,12 @@ object IptvSourceRepository {
                 allParsed.addAll(parsed)
                 for (ch in parsed) {
                     for (url in ch.urls) {
-                        sb.append("#EXTINF:-1 group-title=\"").append(ch.group).append("\",").append(ch.name).append('\n')
+                        val ua = ch.urlUserAgents[url]
+                        sb.append("#EXTINF:-1 ")
+                        if (!ua.isNullOrBlank()) {
+                            sb.append("http-user-agent=\"").append(ua).append("\" ")
+                        }
+                        sb.append("group-title=\"").append(ch.group).append("\",").append(ch.name).append('\n')
                         sb.append(url).append('\n')
                     }
                 }
@@ -223,10 +232,12 @@ object IptvSourceRepository {
                         existing.backupUrls.add(u)
                     }
                 }
+                existing.urlUserAgents.putAll(ch.urlUserAgents)
             } else {
                 groupMap[key] = Vod(name = ch.name, url = ch.urls.first()).apply {
                     backupUrls = ch.urls.toMutableList()
                     isDirectStream = true
+                    urlUserAgents.putAll(ch.urlUserAgents)
                 }
             }
         }

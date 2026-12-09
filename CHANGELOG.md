@@ -1,5 +1,13 @@
 # 更新日志
 
+## v4.0.19 (2026-12-09) — 全量虎牙轮播/赛事升级官方长连接防断流 + 修复央视直连播放与专用 UA 透传
+
+- **「虎牙轮播」「虎牙赛事」全量升级官方 WUP 长连接引擎**：`HuyaDirectProvider` 现自动识别第三方 M3U 中的 `/huya/<roomId>` 与 `huya.com/<roomId>` 链接，自动转走官方 WUP `huya_pc_exe` 长连接签名 + `HYSDK` UA + H.264 线路（同时保留原 M3U 链接兜底），彻底解决「虎牙轮播」电影/电视剧/动画每 ~2 分钟断流重连问题。
+- **修复 CCTV 央视全频道不通与 WebView 长时间转圈问题**：
+  - `IptvM3uParser` 新增解析 `#EXTINF` 的 `http-user-agent` 与 `#EXTVLCOPT:http-user-agent` 属性并在 `Vod` 中按线路透传给 ExoPlayer，修复需专用 UA 的高清央视直连源返回 404 的问题。
+  - `IptvSourceRepository` 将国内高速镜像 `ghfast.top` 置顶为首选拉取链路，并升级缓存版本自动刷新。
+  - `MarmotLiveActivity` 播放央视频道时优先匹配「综合台 / 移动IPTV」纯净原生 H.264 直播流秒开硬解，并修复原先回退时写死不存在分组名导致无法命中直连备用源的问题；对 `/live.php` 重定向 HLS 同步启用 IDR 关键帧对齐防绿屏。
+
 ## v4.0.18 (2026-12-09) — 修复部分 CCTV/HLS 频道硬解绿屏与无首帧卡死（对齐 IDR 关键帧 + 首帧看门狗）
 
 - **修复部分电视盒子播 HLS/CCTV 频道出现绿屏的问题**：移除 `DefaultHlsExtractorFactory` 中的 `FLAG_ALLOW_NON_IDR_KEYFRAMES` 并关闭无分片预解析（`allowChunklessPreparation = false`），确保硬件解码器在首个完整 IDR 关键帧到达后再开始输出，避免非关键帧导致绿屏或花屏。

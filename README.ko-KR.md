@@ -105,6 +105,11 @@ MVVM + Koin 아키텍처와 청록빛 계열의 다크 자체 디자인 언어�
 기기 정보 & 업데이트 확인
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.19 — Huya 순환 채널 전체 공식 장시간 토큰 업그레이드 + CCTV 직접 재생 및 UA 전달 수정
+
+- **Huya M3U 영화/드라마/애니 120초 끊김 완전 해결**: M3U의 `/huya/<roomId>` 링크를 자동 감지해 공식 WUP `huya_pc_exe` + `HYSDK` UA + H.264 엔진으로 전환(원본 URL 폴백 유지).
+- **CCTV 채널 연결 불가 및 로딩 멈춤 수정**: M3U `http-user-agent` 파싱·전달 지원, `ghfast.top` 미러 우선 적용, CCTV 네이티브 H.264 직결 우선 재생 및 `/live.php` 리다이렉트 HLS의 IDR 키프레임 정렬 적용.
+
 ## 🆕 v4.0.18 — 일부 CCTV/HLS 채널 하드웨어 디코딩 녹색 화면 및 무화면 수정
 
 - **HLS 녹색 화면 해소**: `HlsMediaSource`에서 `FLAG_ALLOW_NON_IDR_KEYFRAMES`를 제거하고 `allowChunklessPreparation`을 비활성화하여 IDR 키프레임 정렬 후 렌더링.

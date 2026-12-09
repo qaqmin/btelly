@@ -108,6 +108,11 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.19 — Upgraded All Huya Carousel/Esports Streams to Official WUP Long-Lived Tokens + Fixed CCTV Direct Playback & Per-URL User-Agent
+
+- **All Huya M3U Carousel & Esports Channels Upgraded to Zero-Cutoff Engine**: `HuyaDirectProvider` now intercepts `/huya/<roomId>` and `huya.com/<roomId>` URLs from M3U playlists and resolves them via official WUP `huya_pc_exe` + `HYSDK` UA + H.264 (with automatic fallback to the original M3U URL), eliminating the ~120s CDN disconnect cycle across all movies, TV dramas, and anime in Huya carousel groups.
+- **Fixed CCTV Channels Unreachable / WebView Buffering Stall**: Added per-URL `http-user-agent` parsing and forwarding in `IptvM3uParser` / `MarmotLiveActivity`, prioritized `ghfast.top` mirror for built-in M3U sources, enabled instant native H.264 direct playback for CCTV channels with unified fallback lookup across direct IPTV groups, and applied IDR keyframe alignment to `/live.php` redirected HLS streams.
+
 ## 🆕 v4.0.18 — Fixed HLS/CCTV Hardware-Decode Green Screen & No-Frame Fallback
 
 - **Eliminated HLS Green Screen**: Removed `FLAG_ALLOW_NON_IDR_KEYFRAMES` and disabled `allowChunklessPreparation` on `HlsMediaSource` so hardware decoders wait for a clean IDR keyframe before rendering.
@@ -304,6 +309,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.19 | 2026-12-09 | 🔧 **Huya M3U Zero-Cutoff + CCTV Direct Fix** — Auto-upgrade `/huya/<id>` M3U streams to WUP `huya_pc_exe` · per-URL `http-user-agent` forwarding · instant native CCTV direct HLS |
 | v4.0.18 | 2026-12-09 | 🔧 **Fixed HLS/CCTV Green Screen** — IDR keyframe alignment · true `onRenderedFirstFrame` 5s fallback · `cctvchild` → CCTV14 mapping |
 | v4.0.17 | 2026-12-09 | 🔧 **Fixed 2-Min Huya Cutoff** — Upgraded to WUP `huya_pc_exe` long-lived token + `HYSDK` UA · tuned 5s–25s live buffer |
 | v4.0.16 | 2026-12-09 | 🔧 **Fixed Huya Playback Freeze** — FLV-first continuous streams · 9s stall watchdog with auto URL re-signing · window keep-screen-on |

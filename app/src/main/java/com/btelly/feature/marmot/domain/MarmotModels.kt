@@ -26,5 +26,6 @@ object MarmotModels {
         @Transient var favorite: Boolean = false
         @Transient var backupUrls: MutableList<String> = mutableListOf()
         @Transient var isDirectStream: Boolean = false
+        @Transient var urlUserAgents: MutableMap<String, String> = mutableMapOf()
     }
 }

@@ -35,6 +35,23 @@ class IptvM3uParserTest {
     }
 
     @Test
+    fun `extracts http-user-agent per url and prioritizes ua-tagged direct streams`() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="CCTV14" http-user-agent="AptvPlayer-UA" group-title="央视频道",CCTV14
+            http://101.35.240.114:88/live.php?id=CCTV14
+            #EXTINF:-1 tvg-id="CCTV14" group-title="央视频道",CCTV14
+            http://148.135.93.213/live.php?id=CCTV14
+        """.trimIndent()
+        val parsed = IptvM3uParser.parse(sample)
+        assertEquals(1, parsed.size)
+        val ch = parsed.first()
+        assertEquals("综合台", ch.group)
+        assertEquals("http://101.35.240.114:88/live.php?id=CCTV14", ch.urls[0])
+        assertEquals("AptvPlayer-UA", ch.urlUserAgents["http://101.35.240.114:88/live.php?id=CCTV14"])
+    }
+
+    @Test
     fun `focus lock vertical wrap computes valid bounds without escaping`() {
         assertEquals(1, FocusLockRecyclerView.computeNextVerticalPosition(0, 10, isDown = true))
         assertEquals(0, FocusLockRecyclerView.computeNextVerticalPosition(9, 10, isDown = true))
