@@ -108,6 +108,11 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.17 — Eliminated 2-Minute Periodic Huya Rebuffer (WUP PC Long-Lived Token + HYSDK UA)
+
+- **Zero 2-Minute CDN Cutoffs**: Upgraded Huya direct stream signing from the mini-program `tars_mp` token (which Huya CDN terminates with EOF every ~120s) to the official WUP `getCdnTokenInfoEx` PC client token (`ctype=huya_pc_exe`, `rotl64(uid)`, `&codec=264`, and official `HYSDK` User-Agent), with automatic fallback preserved.
+- **Smoother Live Buffering**: Tuned Media3 `DefaultLoadControl` live buffer window to `5s–25s` for uninterrupted long-session playback.
+
 ## 🆕 v4.0.16 — Fixed Huya Live Freeze After Minutes (FLV-First + Auto Stall Recovery)
 
 - **FLV-First Continuous Streams**: Prioritizes Huya AL/TX/HS FLV streams over the short 6-second HLS sliding window (keeping HLS as fallback) with tuned 2.5s live buffering and window-level keep-screen-on.
@@ -294,6 +299,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.17 | 2026-12-09 | 🔧 **Fixed 2-Min Huya Cutoff** — Upgraded to WUP `huya_pc_exe` long-lived token + `HYSDK` UA · tuned 5s–25s live buffer |
 | v4.0.16 | 2026-12-09 | 🔧 **Fixed Huya Playback Freeze** — FLV-first continuous streams · 9s stall watchdog with auto URL re-signing · window keep-screen-on |
 | v4.0.15 | 2026-12-05 | 🚀 **Direct Huya Live Aggregation** — pluggable LivePlatformProvider · live Huya Watch Together / ACG / Hot with on-demand multi-CDN HLS/FLV · custom M3U preserved |
 | v4.0.14 | 2026-12-05 | 🎯 **Fixed Channel Focus Escape & Huya Top Groups** — rock-solid FocusLockRecyclerView D-Pad repeat · Huya carousels prioritized |

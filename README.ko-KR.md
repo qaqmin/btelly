@@ -105,6 +105,11 @@ MVVM + Koin 아키텍처와 청록빛 계열의 다크 자체 디자인 언어�
 기기 정보 & 업데이트 확인
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.17 — Huya 라이브 2분 주기 재버퍼링 근본 해결 (WUP PC 장기 토큰 + HYSDK UA)
+
+- **2분마다 끊기는 CDN 차단 해소**: 미니프로그램 `tars_mp` 서명(약 120초마다 CDN EOF 종료)에서 공식 WUP `getCdnTokenInfoEx` PC 클라이언트 장기 토큰(`ctype=huya_pc_exe` + `rotl64(uid)` + `&codec=264` + 공식 `HYSDK` User-Agent)으로 업그레이드.
+- **라이브 버퍼 창 최적화**: Media3 라이브 버퍼를 `5s~25s`로 조정하여 장시간 영화/애니 방송을 끊김 없이 재생.
+
 ## 🆕 v4.0.16 — Huya 영화 방송 몇 분 후 멈춤 현상 수정 (FLV 우선 + 자동 재연결)
 
 - **FLV 연속 스트림 우선 및 9초 정지 감지 워치독**: 6초 짧은 HLS 슬라이딩 윈도우로 인한 멈춤을 방지하기 위해 FLV를 우선 사용하고, 화면 정지나 끊김 감지 시 공식 스트림 URL을 자동 재서명해 이어서 재생합니다.

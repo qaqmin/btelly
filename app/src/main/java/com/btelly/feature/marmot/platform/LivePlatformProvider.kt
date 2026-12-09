@@ -10,7 +10,8 @@ import com.btelly.feature.marmot.domain.MarmotModels.Live
 data class ResolvedStream(
     val urls: List<String>,
     val referer: String? = null,
-    val origin: String? = null
+    val origin: String? = null,
+    val userAgent: String? = null
 )
 
 /**

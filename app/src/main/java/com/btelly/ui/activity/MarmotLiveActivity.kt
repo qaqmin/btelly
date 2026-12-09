@@ -133,6 +133,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var currentDirectLineIndex = 0
     private var currentDirectReferer: String? = null
     private var currentDirectOrigin: String? = null
+    private var currentDirectUserAgent: String? = null
     private var nativeSubtitleEnabled = true
     private var isRefreshingPublicSources = false
     private var usingSystemWebFallback = false
@@ -237,10 +238,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private fun initNativePlayer() {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 2_500,
-                /* maxBufferMs = */ 15_000,
-                /* bufferForPlaybackMs = */ 1_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+                /* minBufferMs = */ 5_000,
+                /* maxBufferMs = */ 25_000,
+                /* bufferForPlaybackMs = */ 1_200,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000
             )
             .build()
 
@@ -589,6 +590,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         currentDirectLineIndex = 0
         currentDirectReferer = null
         currentDirectOrigin = null
+        currentDirectUserAgent = null
         exitSystemWebFallback()
 
         binding.progressBar.visibility = View.VISIBLE
@@ -607,8 +609,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     currentDirectLineIndex = 0
                     currentDirectReferer = resolved.referer
                     currentDirectOrigin = resolved.origin
+                    currentDirectUserAgent = resolved.userAgent
                     AppLog.i(TAG, "官方直连解析成功: ${vod.name} 共 ${resolved.urls.size} 条官方线路")
-                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin)
+                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin, userAgent = resolved.userAgent)
                 } else {
                     binding.progressBar.visibility = View.GONE
                     Toast.makeText(this@MarmotLiveActivity, "该直播间已下播或暂不可用，请切换其他频道", Toast.LENGTH_SHORT).show()
@@ -628,14 +631,14 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             val urls = if (vod.backupUrls.isNotEmpty()) vod.backupUrls else listOf(vod.url)
             val targetUrl = urls.getOrNull(currentDirectLineIndex) ?: vod.url
             AppLog.i(TAG, "playCurrent[公开直连]: ${vod.name} 线路 1/${urls.size} url=${targetUrl.take(90)}")
-            playNativeStream(targetUrl, referer = currentDirectReferer, origin = currentDirectOrigin)
+            playNativeStream(targetUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = currentDirectUserAgent)
         }
     }
 
-    private fun playNativeStream(streamUrl: String, referer: String?, origin: String?, cookie: String? = null) {
+    private fun playNativeStream(streamUrl: String, referer: String?, origin: String?, cookie: String? = null, userAgent: String? = null) {
         val player = exoPlayer ?: return
         val headers = LinkedHashMap<String, String>()
-        headers["User-Agent"] = WebEngine.DESKTOP_UA
+        headers["User-Agent"] = userAgent?.takeIf { it.isNotBlank() } ?: WebEngine.DESKTOP_UA
         if (!referer.isNullOrBlank()) headers["Referer"] = referer
         if (!origin.isNullOrBlank()) headers["Origin"] = origin
         if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
@@ -683,7 +686,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val nextUrl = urls[nextIdx]
         AppLog.i(TAG, "自动切备用线路 (${reason}): ${vod.name} -> 线路 ${nextIdx + 1}/${urls.size}")
         showLiveName("${vod.name} · 线路 ${nextIdx + 1}/${urls.size}")
-        playNativeStream(nextUrl, referer = currentDirectReferer, origin = currentDirectOrigin)
+        playNativeStream(nextUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = currentDirectUserAgent)
         return true
     }
 
@@ -714,7 +717,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     currentDirectLineIndex = 0
                     currentDirectReferer = resolved.referer
                     currentDirectOrigin = resolved.origin
-                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin)
+                    currentDirectUserAgent = resolved.userAgent
+                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin, userAgent = resolved.userAgent)
                 } else {
                     binding.progressBar.visibility = View.GONE
                     Toast.makeText(this@MarmotLiveActivity, "该直播间已下播或暂不可用，请切换其他频道", Toast.LENGTH_SHORT).show()
@@ -727,7 +731,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         currentDirectLineIndex = 0
         AppLog.i(TAG, "M3U 直播流异常 ($reason)，第 $autoRecoverAttempts 次自动重连: ${vod.name}")
         showLiveName("${vod.name} · 自动重连中")
-        playNativeStream(firstUrl, referer = currentDirectReferer, origin = currentDirectOrigin)
+        playNativeStream(firstUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = currentDirectUserAgent)
         return true
     }
 

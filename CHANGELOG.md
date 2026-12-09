@@ -1,5 +1,11 @@
 # 更新日志
 
+## v4.0.17 (2026-12-09) — 根治虎牙直连每 2 分钟周期性断流重连（升级 WUP PC 长连接令牌 + HYSDK UA）
+
+- **根治虎牙每 ~120 秒断流缓冲问题**：将虎牙直连签名从小程序接口（`ctype=tars_mp`，CDN 会对匿名长连接在 ~120 秒处主动下发 EOF）升级为官方 WUP `getCdnTokenInfoEx` 协议获取的 PC 客户端长连接令牌（`ctype=huya_pc_exe` + `rotl64(uid)` + `&codec=264`），同时保留原有线路作为兜底。
+- **支持直连平台自定义播放器 User-Agent**：`ResolvedStream` 新增 `userAgent` 字段，虎牙直连播放与自动重连统一透传官方 `HYSDK` 标识头，确保多 CDN 节点持续稳定拉流不断线。
+- **优化直播缓冲窗口**：将 Media3 直播 `DefaultLoadControl` 调整为 `minBufferMs = 5s` / `maxBufferMs = 25s` / `bufferForPlaybackAfterRebufferMs = 2s`，提升长时段轮播电影与剧集播放流畅度。
+
 ## v4.0.16 (2026-12-09) — 修复虎牙电影/轮播观看几分钟后画面定格暂停问题（FLV 优先 + 断流自愈看门狗）
 
 - **虎牙直连改为 FLV 连续流优先、HLS 兜底**：虎牙 HLS 播放列表仅含 3×2 秒超短滑窗，长时间观看轮播电影时易因分片滑出或 CDN 偶发超时卡住；现优先走 AL/TX/HS 官方 FLV 连续长连接流，并将 Media3 直播最小缓冲优化为 2.5 秒。
