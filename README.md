@@ -108,6 +108,11 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.16 — Fixed Huya Live Freeze After Minutes (FLV-First + Auto Stall Recovery)
+
+- **FLV-First Continuous Streams**: Prioritizes Huya AL/TX/HS FLV streams over the short 6-second HLS sliding window (keeping HLS as fallback) with tuned 2.5s live buffering and window-level keep-screen-on.
+- **9s Stall Watchdog & Auto Re-Sign**: Detects silent frame freezes or stream ends and automatically re-signs fresh official stream URLs to resume playback seamlessly.
+
 ## 🆕 v4.0.15 — Direct Huya Live Aggregation (Watch Together / ACG / Hot)
 
 - **Pluggable Direct Platform Architecture (`LivePlatformProvider`)**: Fetches live rooms directly from official public endpoints instead of flaky third-party M3U relays, placing **Huya Watch Together (24/7 movies & anime)**, **Huya ACG**, and **Huya Hot** right at the top of the Channels menu.
@@ -289,6 +294,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.16 | 2026-12-09 | 🔧 **Fixed Huya Playback Freeze** — FLV-first continuous streams · 9s stall watchdog with auto URL re-signing · window keep-screen-on |
 | v4.0.15 | 2026-12-05 | 🚀 **Direct Huya Live Aggregation** — pluggable LivePlatformProvider · live Huya Watch Together / ACG / Hot with on-demand multi-CDN HLS/FLV · custom M3U preserved |
 | v4.0.14 | 2026-12-05 | 🎯 **Fixed Channel Focus Escape & Huya Top Groups** — rock-solid FocusLockRecyclerView D-Pad repeat · Huya carousels prioritized |
 | v4.0.13 | 2026-12-05 | 📺 **"Channels" Rename & Custom M3U Subscriptions** — clean UI naming · custom M3U URL input in Settings · IPv4-first curated streams |

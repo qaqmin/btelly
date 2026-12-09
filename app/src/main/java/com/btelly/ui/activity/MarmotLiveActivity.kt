@@ -54,6 +54,7 @@ import com.btelly.feature.marmot.domain.MarmotModels.Live
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
 import com.btelly.feature.marmot.iptv.IptvSourceRepository
 import com.btelly.feature.marmot.platform.LivePlatformRegistry
+import com.btelly.core.ui.system.ViewUtils
 import com.btelly.feature.marmot.quality.CctvQualityProvider
 import com.btelly.feature.marmot.quality.LiveQualityProvider
 import com.btelly.feature.marmot.web.WebEngine
@@ -138,6 +139,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var hasVideoFrame = false
     private var activePlayGeneration = 0
     private var sniffResolvedForGen = -1
+    private var lastObservedPositionMs = -1L
+    private var consecutiveStallTicks = 0
+    private var autoRecoverAttempts = 0
+    private val maxAutoRecoverAttempts = 5
 
     private val cctvQualityProvider = CctvQualityProvider { playCurrent() }
     private var exitTime: Long = 0
@@ -166,10 +171,42 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     private val bufferTimeoutRunnable = Runnable {
         val vod = currentVod ?: return@Runnable
-        if (vod.isDirectStream && tryNextDirectLine(vod, reason = "缓冲超时")) {
+        if (vod.isDirectStream && recoverDirectStream(vod, reason = "缓冲超时")) {
             return@Runnable
         }
         AppLog.w(TAG, "原生播放缓冲超时: ${vod.name}")
+    }
+
+    /**
+     * 画面停滞看门狗：每 3 秒检查一次播放进度，若连续 9 秒画面定格（STATE_READY 但进度不前进），
+     * 自动切备用线路或重新向官方平台签发全新流地址续播，解决直播几分钟后“像按了暂停键一样卡住”的问题。
+     */
+    private val stallWatchdogRunnable = object : Runnable {
+        override fun run() {
+            val player = exoPlayer ?: return
+            val vod = currentVod ?: return
+            if (!usingSystemWebFallback && vod.isDirectStream &&
+                player.playbackState == Player.STATE_READY && player.playWhenReady
+            ) {
+                val pos = player.currentPosition
+                if (pos == lastObservedPositionMs && pos >= 0L) {
+                    consecutiveStallTicks++
+                    if (consecutiveStallTicks >= 3) {
+                        consecutiveStallTicks = 0
+                        AppLog.w(TAG, "检测到直播画面停滞超过 9 秒 (${vod.name})，自动重连恢复")
+                        recoverDirectStream(vod, reason = "画面停滞")
+                        return
+                    }
+                } else {
+                    lastObservedPositionMs = pos
+                    consecutiveStallTicks = 0
+                    if (pos > 3_000L) {
+                        autoRecoverAttempts = 0
+                    }
+                }
+            }
+            mainHandler.postDelayed(this, 3_000L)
+        }
     }
 
     private var exoPlayer: ExoPlayer? = null
@@ -200,10 +237,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private fun initNativePlayer() {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 6_000,
-                /* maxBufferMs = */ 20_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_000
+                /* minBufferMs = */ 2_500,
+                /* maxBufferMs = */ 15_000,
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
             )
             .build()
 
@@ -224,21 +261,25 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     }
                     Player.STATE_READY -> {
                         mainHandler.removeCallbacks(bufferTimeoutRunnable)
-        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+                        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                         binding.progressBar.visibility = View.GONE
                         hideVideoCover()
                         if (!hasVideoFrame) {
-                            mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                             mainHandler.postDelayed(noVideoWatchdogRunnable, 6_000L)
                         }
+                        lastObservedPositionMs = player.currentPosition
+                        consecutiveStallTicks = 0
+                        mainHandler.removeCallbacks(stallWatchdogRunnable)
+                        mainHandler.postDelayed(stallWatchdogRunnable, 3_000L)
                         AppLog.i(TAG, "ExoPlayer STATE_READY: ${currentVod?.name} hasVideo=$hasVideoFrame")
                     }
                     Player.STATE_ENDED -> {
                         mainHandler.removeCallbacks(bufferTimeoutRunnable)
-        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+                        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+                        mainHandler.removeCallbacks(stallWatchdogRunnable)
                         val vod = currentVod ?: return
                         if (vod.isDirectStream) {
-                            tryNextDirectLine(vod, reason = "流已结束")
+                            recoverDirectStream(vod, reason = "流已结束")
                         }
                     }
                     Player.STATE_IDLE -> {
@@ -263,7 +304,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                 AppLog.e(TAG, "ExoPlayer 播放异常: ${error.errorCodeName} / ${error.message}")
                 val vod = currentVod ?: return
-                if (vod.isDirectStream && tryNextDirectLine(vod, reason = error.errorCodeName)) {
+                mainHandler.removeCallbacks(stallWatchdogRunnable)
+                if (vod.isDirectStream && recoverDirectStream(vod, reason = error.errorCodeName)) {
                     return
                 }
                 val cctvId = extractCctvChannelId(vod.url)
@@ -536,6 +578,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         mainHandler.removeCallbacks(sniffTimeoutRunnable)
         mainHandler.removeCallbacks(bufferTimeoutRunnable)
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+        mainHandler.removeCallbacks(stallWatchdogRunnable)
+        lastObservedPositionMs = -1L
+        consecutiveStallTicks = 0
+        autoRecoverAttempts = 0
         stopSnifferWebView()
 
         val gen = ++activePlayGeneration
@@ -638,6 +684,50 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         AppLog.i(TAG, "自动切备用线路 (${reason}): ${vod.name} -> 线路 ${nextIdx + 1}/${urls.size}")
         showLiveName("${vod.name} · 线路 ${nextIdx + 1}/${urls.size}")
         playNativeStream(nextUrl, referer = currentDirectReferer, origin = currentDirectOrigin)
+        return true
+    }
+
+    /**
+     * 直播断流/卡死自愈：优先切换备用线路；若所有预签线路已轮完，对官方直连平台（如虎牙）自动重新签发全新流地址续播，
+     * 对普通 M3U 直播流自动重连当前地址，避免播几分钟后定格在最后一帧。
+     */
+    private fun recoverDirectStream(vod: Vod, reason: String): Boolean {
+        if (tryNextDirectLine(vod, reason)) return true
+        if (autoRecoverAttempts >= maxAutoRecoverAttempts) {
+            AppLog.w(TAG, "直播自愈已达上限 ($maxAutoRecoverAttempts 次): ${vod.name} ($reason)")
+            return false
+        }
+        autoRecoverAttempts++
+        val gen = activePlayGeneration
+        if (LivePlatformRegistry.isPlatformUrl(vod.url)) {
+            AppLog.i(TAG, "官方直连流异常 ($reason)，第 $autoRecoverAttempts 次自动重新签发并续播: ${vod.name}")
+            binding.progressBar.visibility = View.VISIBLE
+            showLiveName("${vod.name} · 自动重连中")
+            activityScope.launch {
+                kotlinx.coroutines.delay(1_200L)
+                val resolved = withContext(Dispatchers.IO) {
+                    LivePlatformRegistry.resolveIfPlatformUrl(vod.url)
+                }
+                if (gen != activePlayGeneration || isFinishing || isDestroyed) return@launch
+                if (resolved != null && resolved.urls.isNotEmpty()) {
+                    vod.backupUrls = resolved.urls.toMutableList()
+                    currentDirectLineIndex = 0
+                    currentDirectReferer = resolved.referer
+                    currentDirectOrigin = resolved.origin
+                    playNativeStream(resolved.urls.first(), referer = resolved.referer, origin = resolved.origin)
+                } else {
+                    binding.progressBar.visibility = View.GONE
+                    Toast.makeText(this@MarmotLiveActivity, "该直播间已下播或暂不可用，请切换其他频道", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return true
+        }
+        val urls = if (vod.backupUrls.isNotEmpty()) vod.backupUrls else listOf(vod.url)
+        val firstUrl = urls.firstOrNull() ?: return false
+        currentDirectLineIndex = 0
+        AppLog.i(TAG, "M3U 直播流异常 ($reason)，第 $autoRecoverAttempts 次自动重连: ${vod.name}")
+        showLiveName("${vod.name} · 自动重连中")
+        playNativeStream(firstUrl, referer = currentDirectReferer, origin = currentDirectOrigin)
         return true
     }
 
@@ -997,11 +1087,14 @@ $scriptTags
 
     override fun onPause() {
         super.onPause()
+        mainHandler.removeCallbacks(stallWatchdogRunnable)
+        ViewUtils.keepScreenOn(this, false)
         exoPlayer?.pause()
     }
 
     override fun onResume() {
         super.onResume()
+        ViewUtils.keepScreenOn(this, true)
         exoPlayer?.play()
     }
 
@@ -1011,6 +1104,7 @@ $scriptTags
         mainHandler.removeCallbacks(sniffTimeoutRunnable)
         mainHandler.removeCallbacks(bufferTimeoutRunnable)
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+        mainHandler.removeCallbacks(stallWatchdogRunnable)
         mainHandler.removeCallbacks(teenModeTicker)
         stopSnifferWebView()
         snifferWebView?.destroy()

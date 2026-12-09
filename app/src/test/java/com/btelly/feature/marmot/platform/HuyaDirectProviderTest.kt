@@ -58,7 +58,7 @@ class HuyaDirectProviderTest {
     }
 
     @Test
-    fun `parseProfileRoomStreams prefers HTTPS HLS before FLV and skips offline rooms`() {
+    fun `parseProfileRoomStreams prefers HTTPS FLV before HLS and skips offline rooms`() {
         val fm = Base64.getEncoder().encodeToString("DWq8BcJ3h6DJt6TY_\$0_\$1_\$2_\$3".toByteArray())
         val onlineJson = """
             {
@@ -83,8 +83,8 @@ class HuyaDirectProviderTest {
         """.trimIndent()
         val urls = HuyaDirectProvider.parseProfileRoomStreams(onlineJson, nowMs = 1796400000000L, uidOverride = 1460000000001L)
         assertEquals(2, urls.size)
-        assertTrue(urls[0].startsWith("https://al.hls.huya.com/src/12345-test.m3u8?"))
-        assertTrue(urls[1].startsWith("https://al.flv.huya.com/src/12345-test.flv?"))
+        assertTrue(urls[0].startsWith("https://al.flv.huya.com/src/12345-test.flv?"))
+        assertTrue(urls[1].startsWith("https://al.hls.huya.com/src/12345-test.m3u8?"))
 
         val offlineJson = """{"data": {"liveStatus": "OFF"}}"""
         assertTrue(HuyaDirectProvider.parseProfileRoomStreams(offlineJson).isEmpty())

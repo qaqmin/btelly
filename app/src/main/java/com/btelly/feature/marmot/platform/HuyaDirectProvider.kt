@@ -200,7 +200,7 @@ object HuyaDirectProvider : LivePlatformProvider {
                     }
                 }
             }
-            (hlsUrls + flvUrls).distinct()
+            (flvUrls + hlsUrls).distinct()
         }.getOrDefault(emptyList())
     }
 
