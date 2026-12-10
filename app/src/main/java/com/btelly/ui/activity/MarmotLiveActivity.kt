@@ -53,6 +53,7 @@ import com.btelly.feature.marmot.MarmotLiveData
 import com.btelly.feature.marmot.domain.HzItem
 import com.btelly.feature.marmot.domain.MarmotModels.Live
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
+import com.btelly.feature.marmot.iptv.ChannelHealthFilter
 import com.btelly.feature.marmot.iptv.FavoriteChannelStore
 import com.btelly.feature.marmot.iptv.IptvSourceRepository
 import com.btelly.feature.marmot.platform.LivePlatformRegistry
@@ -142,6 +143,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var currentDirectUserAgent: String? = null
     private var nativeSubtitleEnabled = true
     private var isRefreshingPublicSources = false
+    private var isProbingDeadLinks = false
     private var usingSystemWebFallback = false
     private var hasVideoFrame = false
     private var activePlayGeneration = 0
@@ -605,6 +607,55 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 if (isChannelMenuShowing) {
                     groupAdapter.submitList(provinces.toList())
                 }
+                if (publicGroups.isNotEmpty() && !ChannelHealthFilter.hasFreshCache(this@MarmotLiveActivity)) {
+                    runDeadLinkCleanupAsync(forceReprobe = false, silent = true)
+                }
+            }
+        }
+    }
+
+    private fun runDeadLinkCleanupAsync(forceReprobe: Boolean, silent: Boolean) {
+        if (isProbingDeadLinks) {
+            if (!silent) Toast.makeText(this, "正在按当前网络检测死链，请稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val iptvSnapshot = provinces.filter { it.tag.startsWith("iptv_") }
+        if (iptvSnapshot.isEmpty()) {
+            if (!silent) Toast.makeText(this, "频道列表尚未加载完成", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isProbingDeadLinks = true
+        if (!silent) Toast.makeText(this, "正在按当前网络限速检测失效频道（约 10 秒）…", Toast.LENGTH_SHORT).show()
+        activityScope.launch {
+            val (filteredIptv, summary) = runCatching {
+                ChannelHealthFilter.probeAndFilter(this@MarmotLiveActivity, iptvSnapshot, forceReprobe = forceReprobe)
+            }.getOrElse {
+                isProbingDeadLinks = false
+                if (!silent) Toast.makeText(this@MarmotLiveActivity, "死链检测失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            isProbingDeadLinks = false
+            if (isFinishing || isDestroyed) return@launch
+            val nonIptv = provinces.filter { it.tag != TAG_FAVORITES && !it.tag.startsWith("iptv_") }
+            provinces.clear()
+            provinces.addAll(nonIptv)
+            provinces.addAll(filteredIptv)
+            syncFavoritesGroup()
+            if (isChannelMenuShowing) {
+                currentProvinceIndex = currentProvinceIndex.coerceIn(0, provinces.lastIndex.coerceAtLeast(0))
+                groupAdapter.currentSelected = currentProvinceIndex
+                groupAdapter.submitList(provinces.toList())
+                provinces.getOrNull(currentProvinceIndex)?.let { active ->
+                    channelAdapter.submitList(active.vods.toList())
+                }
+            }
+            if (!silent || summary.removedChannels > 0) {
+                val msg = if (summary.removedChannels > 0) {
+                    "已按当前网络剔除 ${summary.removedChannels} 个死链频道（保留 ${summary.remainingChannels} 个可用）"
+                } else {
+                    "当前列表已无失效节点（共 ${summary.remainingChannels} 个可用）"
+                }
+                Toast.makeText(this@MarmotLiveActivity, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1181,13 +1232,23 @@ $scriptTags
             isCurrent = false,
             level = -100
         )
+        val cleanupItem = HzItem(
+            name = "过滤失效频道",
+            action = "__CLEANUP_DEAD_LINKS__",
+            isCurrent = false,
+            level = -101
+        )
         val refreshItem = HzItem(
             name = "刷新频道源",
             action = "__REFRESH_PUBLIC_SOURCES__",
             isCurrent = false,
-            level = -101
+            level = -102
         )
-        val extraItems = if (curVod != null) listOf(favItem, subItem, refreshItem) else listOf(subItem, refreshItem)
+        val extraItems = if (curVod != null) {
+            listOf(favItem, cleanupItem, subItem, refreshItem)
+        } else {
+            listOf(cleanupItem, subItem, refreshItem)
+        }
         val items = baseItems + extraItems
         val currentIdx = if (baseItems.isNotEmpty()) provider.currentQualityIndex(baseItems) else 0
         isQualityMenuShowing = true
@@ -1195,6 +1256,7 @@ $scriptTags
         binding.qualityList.adapter = QualityAdapter(items) { item ->
             when (item.action) {
                 "__TOGGLE_FAVORITE__" -> currentVod?.let { toggleFavoriteForVod(it, fromDrawer = false) }
+                "__CLEANUP_DEAD_LINKS__" -> runDeadLinkCleanupAsync(forceReprobe = true, silent = false)
                 "__TOGGLE_SUBTITLE__" -> toggleNativeSubtitles()
                 "__REFRESH_PUBLIC_SOURCES__" -> refreshPublicSourcesAsync()
                 else -> provider.switchTo(item) { AppLog.i(TAG, "切换画质/线路：${item.name}") }

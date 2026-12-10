@@ -19,8 +19,8 @@ object IptvSourceRepository {
     private const val PREF_NAME = "btelly_channel_source"
     private const val KEY_CUSTOM_M3U_URL = "custom_m3u_url"
 
-    private const val CACHE_FILE_DEFAULT = "btelly_v421_default.m3u"
-    private const val CACHE_FILE_CUSTOM = "btelly_v421_custom.m3u"
+    private const val CACHE_FILE_DEFAULT = "btelly_v422_default.m3u"
+    private const val CACHE_FILE_CUSTOM = "btelly_v422_custom.m3u"
     private val LEGACY_CACHES = listOf(
         "btelly_public_iptv_cache.m3u",
         "btelly_public_iptv_cache_v2.m3u",
@@ -37,7 +37,9 @@ object IptvSourceRepository {
         "btelly_v419_default.m3u",
         "btelly_v419_custom.m3u",
         "btelly_v420_default.m3u",
-        "btelly_v420_custom.m3u"
+        "btelly_v420_custom.m3u",
+        "btelly_v421_default.m3u",
+        "btelly_v421_custom.m3u"
     )
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
 
@@ -132,10 +134,14 @@ object IptvSourceRepository {
         LEGACY_CACHES.forEach { old -> runCatching { File(context.filesDir, old).delete() } }
 
         val customUrl = getCustomM3uUrl(context)
-        if (customUrl.isNotBlank()) {
-            return loadCustomSubscription(context, customUrl, forceRefresh)
+        val rawGroups = if (customUrl.isNotBlank()) {
+            loadCustomSubscription(context, customUrl, forceRefresh)
+        } else {
+            loadDefaultCurated(context, forceRefresh)
         }
-        return loadDefaultCurated(context, forceRefresh)
+        val deadHosts = ChannelHealthFilter.loadCachedDeadHosts(context)
+        val allowIpv6 = ChannelHealthFilter.hasGlobalIpv6()
+        return ChannelHealthFilter.applyFilter(rawGroups, deadHosts, allowIpv6).first
     }
 
     private fun loadCustomSubscription(context: Context, customUrl: String, forceRefresh: Boolean): List<Live> {

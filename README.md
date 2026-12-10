@@ -108,6 +108,11 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.22 — Dead-Link Purge & On-Device Rate-Limited Network Health Filter
+
+- **Bulk Dead-Host Purge (~75% Dead Links Removed)**: Filtered 32 verified dead/SSL-broken/403/404/500 IPTV relays in `IptvM3uParser` while preserving `/huya/` room IDs for the official WUP engine.
+- **On-Device Rate-Limited Health Filter (`ChannelHealthFilter`)**: Deduplicates by unique host (`1` tiny 512-byte probe per host, max concurrency `6`, 24h local cache) to avoid upstream rate limits, auto-skips IPv6-only streams on IPv4-only networks, and adds **过滤失效频道** in the **MENU** overlay for one-click re-probing.
+
 ## 🆕 v4.0.21 — Channel Favorites, Cross-Group Resume, Fast Failover & Resolution OSD
 
 - **Persistent Channel Favorites (`★ 我的收藏`)**: Press **DPAD Right** in the channel drawer or toggle **☆ 收藏当前频道** in the **MENU** overlay to pin favorite channels into a persistent top group across restarts.
@@ -321,6 +326,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.22 | 2026-12-10 | 🧹 **Dead-Link Purge & Network Health Filter** — Purged 32 dead IPTV hosts · on-device rate-limited host probe (`1 req/host`, 24h cache) · auto IPv6 skip on IPv4 networks |
 | v4.0.21 | 2026-12-09 | ⭐ **Live TV UX & Fast Failover** — Persistent `★ 我的收藏` favorites · cross-group resume · MENU header preservation · IPv4-first fast failover & resolution OSD |
 | v4.0.20 | 2026-12-09 | 🔧 **Full CCTV-1~17 Direct HD** — Filtered dead IPTV hosts · full CCTV-1~17 instant native H.264 playback |
 | v4.0.19 | 2026-12-09 | 🔧 **Huya M3U Zero-Cutoff + CCTV Direct Fix** — Auto-upgrade `/huya/<id>` M3U streams to WUP `huya_pc_exe` · per-URL `http-user-agent` forwarding · instant native CCTV direct HLS |

@@ -47,7 +47,40 @@ object IptvM3uParser {
         "148.135.93.213",
         "iptv.huuc.edu.cn",
         "175.8.28.207",
-        "t.061899.xyz"
+        "t.061899.xyz",
+        // v4.0.22 实机网络探测确认 100% 不可达 / SSL 损坏 / 403 / 404 / 410 / 500 失效节点
+        "zby.130519.xyz",
+        "vip.lqcc.xyz",
+        "112.27.235.94:8000",
+        "111.22.153.159:35455",
+        "cdn.ttvb.eu.org",
+        "1.94.31.214",
+        "php.jdshipin.com",
+        "www.lizhinas.top",
+        "livestream-bt.nmtv.cn",
+        "nn.7x9d.cn",
+        "tvbox6.icu",
+        "live4play.uk",
+        "112.46.105.20:8009",
+        "www.goodiptv.club",
+        "wouu.net:9977",
+        "stream1.freetv.fun",
+        "cdn6.163189.xyz",
+        "cdn8.163189.xyz",
+        "cdn9.163189.xyz",
+        "www.cdnstv.com",
+        "p.ytelc.com",
+        "bp-livetytv.bestv.cn",
+        "litv.zapi.us.kg",
+        "hls.gstv.com.cn",
+        "stream.appwuhan.com",
+        "hls.ningxiahuangheyun.com",
+        "119.32.12.17:2901",
+        "liveflash.sxrtv.com",
+        "rrs01.hw.gmcc.net",
+        "ali.hlspull.yximgs.com",
+        "61.221.215.25:8800",
+        "live.metshop.top/bilibili/"
     )
     private const val MAX_URLS_PER_CHANNEL = 6
 
@@ -193,6 +226,8 @@ object IptvM3uParser {
     internal fun isCleanUrl(url: String): Boolean {
         val lower = url.lowercase()
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        // 虎牙房间号走官方 WUP 长连接直连解析，不依赖原 M3U 中转域名是否存活
+        if (lower.contains("/huya/")) return true
         if (BLOCKED_AD_HIJACK_PATTERNS.any { lower.contains(it) }) return false
         return true
     }

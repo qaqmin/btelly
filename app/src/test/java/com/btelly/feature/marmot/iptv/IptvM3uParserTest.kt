@@ -19,7 +19,7 @@ class IptvM3uParserTest {
             #EXTINF:-1 group-title="🪁动画频道",卡酷动画
             http://[2409:8087:1a15:10d1::33]/ottrrs.hl.chinamobile.com/PLTV/88888888/224/3221225654/index.m3u8
             #EXTINF:-1 group-title="🪁动画频道",卡酷动画
-            https://zby.130519.xyz/PLTV/11/224/3221226019/index.m3u8
+            https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8
             #EXTINF:-1 group-title="📺央视频道",CCTV-1
             http://63.141.230.178:82/gslb/zbdq5.m3u8?id=cctv1hd
         """.trimIndent()
@@ -29,7 +29,7 @@ class IptvM3uParserTest {
         assertEquals("虎牙轮播", parsed.first { it.name == "哆啦A梦" }.group)
         assertEquals("虎牙赛事", parsed.first { it.name == "「虎牙」英雄联盟 1" }.group)
         val kaku = parsed.first { it.name == "卡酷动画" }
-        assertEquals("https://zby.130519.xyz/PLTV/11/224/3221226019/index.m3u8", kaku.urls[0])
+        assertEquals("https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8", kaku.urls[0])
         assertTrue(IptvM3uParser.isIpv6Url(kaku.urls[1]))
         assertFalse(parsed.any { it.name == "CCTV-1" })
     }
@@ -98,5 +98,43 @@ class IptvM3uParserTest {
             restored
         )
         assertTrue(FavoriteChannelStore.deserialize(null).isEmpty())
+    }
+
+    @Test
+    fun `channel health filter removes dead hosts and ipv6 literals when ipv6 unavailable`() {
+        val vAlive = com.btelly.feature.marmot.domain.MarmotModels.Vod(
+            name = "浙江卫视",
+            url = "https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8"
+        ).apply {
+            isDirectStream = true
+            backupUrls = mutableListOf(
+                "http://dead.example.com:8000/live.m3u8",
+                "https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8"
+            )
+        }
+        val vDeadIpv6 = com.btelly.feature.marmot.domain.MarmotModels.Vod(
+            name = "纯IPv6台",
+            url = "http://[2409:8087:5e00:24::2d]:6610/live/index.m3u8"
+        ).apply {
+            isDirectStream = true
+            backupUrls = mutableListOf(url)
+        }
+        val live = com.btelly.feature.marmot.domain.MarmotModels.Live(
+            tag = "iptv_卫视频道",
+            name = "卫视频道",
+            vods = mutableListOf(vAlive, vDeadIpv6)
+        )
+        val (filtered, removed) = ChannelHealthFilter.applyFilter(
+            groups = listOf(live),
+            deadHosts = setOf("http://dead.example.com:8000"),
+            allowIpv6 = false
+        )
+        assertEquals(1, removed)
+        assertEquals(1, filtered.size)
+        assertEquals(1, filtered.first().vods.size)
+        assertEquals(
+            listOf("https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8"),
+            filtered.first().vods.first().backupUrls
+        )
     }
 }
