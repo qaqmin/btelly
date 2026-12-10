@@ -42,6 +42,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.btelly.core.common.ext.toast
 import com.btelly.core.common.log.AppLog
@@ -52,6 +53,7 @@ import com.btelly.feature.marmot.MarmotLiveData
 import com.btelly.feature.marmot.domain.HzItem
 import com.btelly.feature.marmot.domain.MarmotModels.Live
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
+import com.btelly.feature.marmot.iptv.FavoriteChannelStore
 import com.btelly.feature.marmot.iptv.IptvSourceRepository
 import com.btelly.feature.marmot.platform.LivePlatformRegistry
 import com.btelly.core.ui.system.ViewUtils
@@ -65,7 +67,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 /**
@@ -84,8 +89,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         private const val TAG = "MarmotLiveActivity"
         private const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
         private const val KEY_NATIVE_SUBTITLE_ENABLED = "marmot_native_subtitle_enabled"
+        private const val TAG_FAVORITES = "btelly_favorites"
         private const val SNIFF_TIMEOUT_MS = 10_000L
-        private const val BUFFER_TIMEOUT_MS = 12_000L
+        private const val BUFFER_TIMEOUT_MS = 9_000L
 
         fun start(context: Context) {
             com.btelly.core.common.content.TeenModeTimer.consumeBlockReason()?.let {
@@ -145,6 +151,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var autoRecoverAttempts = 0
     private val maxAutoRecoverAttempts = 5
     private var triedDirectCctvForGen = -1
+    private val favoriteUrls = LinkedHashSet<String>()
+    private var shownBadgeForGen = -1
 
     private val cctvQualityProvider = CctvQualityProvider { playCurrent() }
     private var exitTime: Long = 0
@@ -222,8 +230,13 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     private val streamHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    return Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+                }
+            })
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -308,6 +321,18 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     AppLog.i(TAG, "原生视频分辨率: ${videoSize.width}x${videoSize.height} (${currentVod?.name})")
+                    val vod = currentVod
+                    if (vod != null && shownBadgeForGen != activePlayGeneration) {
+                        shownBadgeForGen = activePlayGeneration
+                        val badge = formatResolutionBadge(videoSize.height)
+                        val totalLines = vod.backupUrls.size
+                        val label = if (totalLines > 1) {
+                            "${vod.name} · $badge · 线路 ${currentDirectLineIndex + 1}/$totalLines"
+                        } else {
+                            "${vod.name} · $badge"
+                        }
+                        showLiveName(label)
+                    }
                 }
             }
 
@@ -400,12 +425,14 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             isRefreshingPublicSources = false
             if (isFinishing || isDestroyed) return@launch
             if (directGroups.isNotEmpty() || freshGroups.isNotEmpty()) {
-                val officialGroups = provinces.filter { !it.tag.startsWith("iptv_") && !it.tag.startsWith("platform_") }
+                val officialGroups = provinces.filter {
+                    it.tag != TAG_FAVORITES && !it.tag.startsWith("iptv_") && !it.tag.startsWith("platform_")
+                }
                 provinces.clear()
                 provinces.addAll(directGroups)
                 provinces.addAll(officialGroups)
                 provinces.addAll(freshGroups)
-                reindexProvinces()
+                syncFavoritesGroup()
                 val total = directGroups.sumOf { it.vods.size } + freshGroups.sumOf { it.vods.size }
                 Toast.makeText(this@MarmotLiveActivity, "已刷新 ${directGroups.size + freshGroups.size} 个分组（共 $total 个频道）", Toast.LENGTH_SHORT).show()
                 if (isChannelMenuShowing) {
@@ -496,6 +523,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             withContext(Dispatchers.IO) {
                 runCatching { MarmotCloudUpdate.checkAndUpdateRes(this@MarmotLiveActivity) }
             }
+            favoriteUrls.clear()
+            favoriteUrls.addAll(FavoriteChannelStore.load(this@MarmotLiveActivity))
             val loaded = withContext(Dispatchers.IO) { MarmotLiveData.load(this@MarmotLiveActivity) }
             provinces.clear()
 
@@ -525,18 +554,19 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 provinces.add(Live(tag = "cctv", name = "综合直播", index = 0, vods = fallbackVods))
             }
 
-            reindexProvinces()
+            syncFavoritesGroup()
 
             val lastUrl = appSettings.getCachedString(KEY_LAST_CHANNEL_URL, null)
+            val nonFavGroups = provinces.filter { it.tag != TAG_FAVORITES }
             currentVod = if (!lastUrl.isNullOrEmpty()) {
-                provinces.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
-                    ?: provinces.first().vods.first()
+                nonFavGroups.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
+                    ?: nonFavGroups.first().vods.first()
             } else {
-                provinces.first().vods.first()
+                nonFavGroups.first().vods.first()
             }
 
             playCurrent()
-            Toast.makeText(this@MarmotLiveActivity, "原生硬解已启用 · OK 选台 / MENU 切画质或线路", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@MarmotLiveActivity, "原生硬解已启用 · OK 选台 / MENU 换线或收藏", Toast.LENGTH_SHORT).show()
 
             // 2. 后台异步拉取官方直连平台（虎牙一起看/二次元/热门）+ 开源公开/自定义 M3U 源
             val (directGroups, publicGroups) = withContext(Dispatchers.IO) {
@@ -549,18 +579,24 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 direct to iptv
             }
             if ((directGroups.isNotEmpty() || publicGroups.isNotEmpty()) && !isFinishing && !isDestroyed) {
+                val officialExisting = provinces.filter { it.tag != TAG_FAVORITES }
+                provinces.clear()
                 if (directGroups.isNotEmpty()) {
-                    provinces.addAll(0, directGroups)
+                    provinces.addAll(directGroups)
                 }
+                provinces.addAll(officialExisting)
                 if (publicGroups.isNotEmpty()) {
                     provinces.addAll(publicGroups)
                 }
-                reindexProvinces()
+                syncFavoritesGroup()
                 val totalDirect = directGroups.sumOf { it.vods.size }
                 val totalExtra = publicGroups.sumOf { it.vods.size }
                 AppLog.i(TAG, "已合并频道源：官方直连 ${directGroups.size} 组/$totalDirect 频道，M3U ${publicGroups.size} 组/$totalExtra 频道")
-                if (!lastUrl.isNullOrBlank() && LivePlatformRegistry.isPlatformUrl(lastUrl) && activePlayGeneration <= 1) {
-                    val savedVod = directGroups.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
+                if (!lastUrl.isNullOrBlank() && currentVod?.url != lastUrl && activePlayGeneration <= 1) {
+                    val savedVod = provinces
+                        .filter { it.tag != TAG_FAVORITES }
+                        .flatMap { it.vods }
+                        .firstOrNull { it.url == lastUrl }
                     if (savedVod != null) {
                         currentVod = savedVod
                         playCurrent()
@@ -584,6 +620,87 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
     }
 
+    private fun formatResolutionBadge(height: Int): String = when {
+        height >= 2100 -> "4K"
+        height >= 1000 -> "1080p"
+        height >= 680 -> "720p"
+        height >= 500 -> "540p"
+        else -> "${height}p"
+    }
+
+    private fun syncFavoritesGroup() {
+        provinces.removeAll { it.tag == TAG_FAVORITES }
+        val byUrl = LinkedHashMap<String, Vod>()
+        for (live in provinces) {
+            for (v in live.vods) {
+                val isFav = favoriteUrls.contains(v.url)
+                v.favorite = isFav
+                if (isFav && !byUrl.containsKey(v.url)) {
+                    byUrl[v.url] = v
+                }
+            }
+        }
+        val favVods = favoriteUrls.mapNotNull { url ->
+            byUrl[url]?.let { src ->
+                Vod(name = src.name, url = src.url).apply {
+                    favorite = true
+                    backupUrls = src.backupUrls.toMutableList()
+                    isDirectStream = src.isDirectStream
+                    urlUserAgents.putAll(src.urlUserAgents)
+                    urlReferers.putAll(src.urlReferers)
+                }
+            }
+        }.toMutableList()
+        if (favVods.isNotEmpty()) {
+            provinces.add(0, Live(tag = TAG_FAVORITES, name = "★ 我的收藏", index = 0, vods = favVods))
+        }
+        reindexProvinces()
+        currentVod?.let { cur ->
+            cur.favorite = favoriteUrls.contains(cur.url)
+            val matched = provinces.filter { it.tag != TAG_FAVORITES }
+                .flatMap { it.vods }
+                .firstOrNull { it.url == cur.url }
+            if (matched != null) {
+                cur.tagIndex = matched.tagIndex
+                cur.detailIndex = matched.detailIndex
+            }
+        }
+    }
+
+    private fun toggleFavoriteForVod(vod: Vod, fromDrawer: Boolean) {
+        val url = vod.url.trim()
+        if (url.isEmpty()) return
+        val hadFavGroup = provinces.firstOrNull()?.tag == TAG_FAVORITES
+        val nowFav = if (fromDrawer) vod.favorite else !favoriteUrls.contains(url)
+        if (nowFav) {
+            favoriteUrls.add(url)
+        } else {
+            favoriteUrls.remove(url)
+        }
+        FavoriteChannelStore.save(this, favoriteUrls)
+        syncFavoritesGroup()
+        val hasFavGroup = provinces.firstOrNull()?.tag == TAG_FAVORITES
+        if (isChannelMenuShowing) {
+            if (!hadFavGroup && hasFavGroup) {
+                currentProvinceIndex = (currentProvinceIndex + 1).coerceAtMost(provinces.lastIndex)
+            } else if (hadFavGroup && !hasFavGroup) {
+                currentProvinceIndex = (currentProvinceIndex - 1).coerceAtLeast(0)
+            } else {
+                currentProvinceIndex = currentProvinceIndex.coerceIn(0, provinces.lastIndex.coerceAtLeast(0))
+            }
+            groupAdapter.currentSelected = currentProvinceIndex
+            groupAdapter.submitList(provinces.toList())
+            provinces.getOrNull(currentProvinceIndex)?.let { activeGroup ->
+                channelAdapter.submitList(activeGroup.vods.toList())
+            }
+        }
+        Toast.makeText(
+            this,
+            if (nowFav) "★ 已收藏「${vod.name}」" else "已取消收藏「${vod.name}」",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun playCurrent() {
         val vod = currentVod ?: return
         mainHandler.removeCallbacks(switchChannelRunnable)
@@ -598,6 +715,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
         val gen = ++activePlayGeneration
         sniffResolvedForGen = -1
+        shownBadgeForGen = -1
         currentDirectLineIndex = 0
         currentDirectReferer = null
         currentDirectOrigin = null
@@ -632,7 +750,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     currentDirectLineIndex = 0
                     val targetUrl = httpFallbacks.first()
                     AppLog.w(TAG, "官方直连解析未命中，回退原 M3U 线路: ${vod.name} url=${targetUrl.take(90)}")
-                    playNativeStream(targetUrl, referer = null, origin = null, userAgent = vod.urlUserAgents[targetUrl])
+                    playNativeStream(targetUrl, referer = vod.urlReferers[targetUrl], origin = null, userAgent = vod.urlUserAgents[targetUrl])
                 } else {
                     binding.progressBar.visibility = View.GONE
                     Toast.makeText(this@MarmotLiveActivity, "该直播间已下播或暂不可用，请切换其他频道", Toast.LENGTH_SHORT).show()
@@ -650,10 +768,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 val targetUrl = directUrls.first()
                 vod.backupUrls = directUrls.toMutableList()
                 vod.urlUserAgents.putAll(cleanDirect.urlUserAgents)
+                vod.urlReferers.putAll(cleanDirect.urlReferers)
                 currentDirectLineIndex = 0
                 val ua = cleanDirect.urlUserAgents[targetUrl]
+                val ref = cleanDirect.urlReferers[targetUrl]
                 AppLog.i(TAG, "playCurrent[CCTV优先直连硬解]: $channelId -> ${cleanDirect.name} url=${targetUrl.take(90)} ua=${ua ?: "default"}")
-                playNativeStream(targetUrl, referer = null, origin = null, userAgent = ua)
+                playNativeStream(targetUrl, referer = ref, origin = null, userAgent = ua)
                 return
             }
             AppLog.i(TAG, "playCurrent[CCTV官网嗅探硬解]: channelId=$channelId quality=${cctvQualityProvider.current.label}")
@@ -665,8 +785,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             val urls = if (vod.backupUrls.isNotEmpty()) vod.backupUrls else listOf(vod.url)
             val targetUrl = urls.getOrNull(currentDirectLineIndex) ?: vod.url
             val ua = vod.urlUserAgents[targetUrl] ?: currentDirectUserAgent
+            val ref = vod.urlReferers[targetUrl] ?: currentDirectReferer
             AppLog.i(TAG, "playCurrent[公开直连]: ${vod.name} 线路 1/${urls.size} url=${targetUrl.take(90)}")
-            playNativeStream(targetUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = ua)
+            playNativeStream(targetUrl, referer = ref, origin = currentDirectOrigin, userAgent = ua)
         }
     }
 
@@ -685,14 +806,18 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
         hasVideoFrame = false
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+        val retryCount = if ((currentVod?.backupUrls?.size ?: 0) > 1) 1 else 2
+        val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(retryCount)
         val mediaSource = if (lower.contains(".m3u8") || lower.contains("hls") || lower.contains("/live.php")) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             HlsMediaSource.Factory(dataSourceFactory)
                 .setExtractorFactory(DefaultHlsExtractorFactory())
                 .setAllowChunklessPreparation(false)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItemBuilder.build())
         } else {
             DefaultMediaSourceFactory(dataSourceFactory)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItemBuilder.build())
         }
 
@@ -715,9 +840,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         currentDirectLineIndex = nextIdx
         val nextUrl = urls[nextIdx]
         val ua = vod.urlUserAgents[nextUrl] ?: currentDirectUserAgent
+        val ref = vod.urlReferers[nextUrl] ?: currentDirectReferer
+        shownBadgeForGen = -1
         AppLog.i(TAG, "自动切备用线路 (${reason}): ${vod.name} -> 线路 ${nextIdx + 1}/${urls.size}")
         showLiveName("${vod.name} · 线路 ${nextIdx + 1}/${urls.size}")
-        playNativeStream(nextUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = ua)
+        playNativeStream(nextUrl, referer = ref, origin = currentDirectOrigin, userAgent = ua)
         return true
     }
 
@@ -770,9 +897,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val firstUrl = urls.firstOrNull() ?: return false
         currentDirectLineIndex = 0
         val ua = vod.urlUserAgents[firstUrl] ?: currentDirectUserAgent
+        val ref = vod.urlReferers[firstUrl] ?: currentDirectReferer
         AppLog.i(TAG, "M3U 直播流异常 ($reason)，第 $autoRecoverAttempts 次自动重连: ${vod.name}")
         showLiveName("${vod.name} · 自动重连中")
-        playNativeStream(firstUrl, referer = currentDirectReferer, origin = currentDirectOrigin, userAgent = ua)
+        playNativeStream(firstUrl, referer = ref, origin = currentDirectOrigin, userAgent = ua)
         return true
     }
 
@@ -967,13 +1095,18 @@ $scriptTags
 
     // ==================== 频道列表浮层（确认键弹出） ====================
 
-    private val channelAdapter = com.btelly.ui.adapter.ChannelAdapter { vod ->
-        if (vod.url.isNotEmpty()) {
-            currentVod = vod
-            playCurrent()
-            hideChannelMenu()
+    private val channelAdapter = com.btelly.ui.adapter.ChannelAdapter(
+        onChannelClick = { vod ->
+            if (vod.url.isNotEmpty()) {
+                currentVod = vod
+                playCurrent()
+                hideChannelMenu()
+            }
+        },
+        onFavoriteToggle = { vod ->
+            toggleFavoriteForVod(vod, fromDrawer = true)
         }
-    }
+    )
 
     private val groupAdapter = com.btelly.ui.adapter.GroupAdapter { index, live ->
         currentProvinceIndex = index
@@ -1034,6 +1167,14 @@ $scriptTags
     private fun showQualityMenu() {
         val provider = resolveQualityProvider()
         val baseItems = provider.availableQualities()
+        val curVod = currentVod
+        val isFav = curVod != null && favoriteUrls.contains(curVod.url)
+        val favItem = HzItem(
+            name = if (isFav) "★ 已收藏（取消）" else "☆ 收藏当前频道",
+            action = "__TOGGLE_FAVORITE__",
+            isCurrent = isFav,
+            level = -99
+        )
         val subItem = HzItem(
             name = if (nativeSubtitleEnabled) "字幕：开" else "字幕：关",
             action = "__TOGGLE_SUBTITLE__",
@@ -1046,12 +1187,14 @@ $scriptTags
             isCurrent = false,
             level = -101
         )
-        val items = baseItems + listOf(subItem, refreshItem)
+        val extraItems = if (curVod != null) listOf(favItem, subItem, refreshItem) else listOf(subItem, refreshItem)
+        val items = baseItems + extraItems
         val currentIdx = if (baseItems.isNotEmpty()) provider.currentQualityIndex(baseItems) else 0
         isQualityMenuShowing = true
         binding.qualityContainer.visibility = View.VISIBLE
         binding.qualityList.adapter = QualityAdapter(items) { item ->
             when (item.action) {
+                "__TOGGLE_FAVORITE__" -> currentVod?.let { toggleFavoriteForVod(it, fromDrawer = false) }
                 "__TOGGLE_SUBTITLE__" -> toggleNativeSubtitles()
                 "__REFRESH_PUBLIC_SOURCES__" -> refreshPublicSourcesAsync()
                 else -> provider.switchTo(item) { AppLog.i(TAG, "切换画质/线路：${item.name}") }
@@ -1076,10 +1219,11 @@ $scriptTags
 
     private fun resolveQualityProvider(): LiveQualityProvider {
         val vod = currentVod
-        if (vod != null && !vod.isDirectStream && extractCctvChannelId(vod.url) != null) {
+        val hasDirectCctvLines = vod != null && triedDirectCctvForGen == activePlayGeneration && vod.backupUrls.size > 1
+        if (vod != null && !vod.isDirectStream && extractCctvChannelId(vod.url) != null && !hasDirectCctvLines) {
             return cctvQualityProvider
         }
-        // 直连 M3U 公开源：按线路 1..N 切换
+        // 直连 M3U / 虎牙 / CCTV 多线直连：按线路 1..N 切换并完整保留单线路 UA / Referer / Origin
         val urls = vod?.backupUrls ?: emptyList()
         return object : LiveQualityProvider {
             override fun availableQualities(): List<HzItem> {
@@ -1102,8 +1246,16 @@ $scriptTags
                 if (targetIdx == currentDirectLineIndex || targetIdx !in urls.indices) return false
                 currentDirectLineIndex = targetIdx
                 val targetUrl = urls[targetIdx]
+                val targetUa = vod?.urlUserAgents?.get(targetUrl) ?: currentDirectUserAgent
+                val targetRef = vod?.urlReferers?.get(targetUrl) ?: currentDirectReferer
+                shownBadgeForGen = -1
                 showLiveName("${vod?.name.orEmpty()} · 线路 ${targetIdx + 1}/${urls.size}")
-                playNativeStream(targetUrl, referer = null, origin = null)
+                playNativeStream(
+                    streamUrl = targetUrl,
+                    referer = targetRef,
+                    origin = currentDirectOrigin,
+                    userAgent = targetUa
+                )
                 onSwitched()
                 return true
             }

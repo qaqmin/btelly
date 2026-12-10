@@ -108,6 +108,13 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+## 🆕 v4.0.21 — Channel Favorites, Cross-Group Resume, Fast Failover & Resolution OSD
+
+- **Persistent Channel Favorites (`★ 我的收藏`)**: Press **DPAD Right** in the channel drawer or toggle **☆ 收藏当前频道** in the **MENU** overlay to pin favorite channels into a persistent top group across restarts.
+- **MENU Line Switcher Header Fix & Multi-Line CCTV**: Switching lines via MENU now preserves per-URL `User-Agent`, `Referer`, and `Origin`, and exposes direct line switching for multi-line CCTV streams.
+- **Full-Group Last-Channel Resume**: Re-entering Live TV now restores your last watched channel across all M3U groups (satellite TV, movie/anime carousels, Huya, CCTV), not only platform streams.
+- **Fast Multi-Line Failover & `http-referer` Support**: IPv4-first DNS, 5s/8s timeouts, 1-retry failover policy for multi-line streams, official CDN prioritization (`cztv.com`, `bestv.cn`), per-URL `http-referer` parsing, and live resolution/line OSD badges (`1080p` / `720p` / `4K`).
+
 ## 🆕 v4.0.20 — Full CCTV-1~17 Direct HD Coverage & Dead IPTV Host Filtering
 
 - **Filtered Unreachable Dead/Campus IPTV Hosts**: Excluded dead hosts from `IptvM3uParser` so channels like CCTV-13 never stall waiting on 40s socket timeouts.
@@ -314,6 +321,7 @@ This project is developed and maintained by **[QAQMin (min09577)](https://github
 
 | Version | Date | Description |
 |---|---|---|
+| v4.0.21 | 2026-12-09 | ⭐ **Live TV UX & Fast Failover** — Persistent `★ 我的收藏` favorites · cross-group resume · MENU header preservation · IPv4-first fast failover & resolution OSD |
 | v4.0.20 | 2026-12-09 | 🔧 **Full CCTV-1~17 Direct HD** — Filtered dead IPTV hosts · full CCTV-1~17 instant native H.264 playback |
 | v4.0.19 | 2026-12-09 | 🔧 **Huya M3U Zero-Cutoff + CCTV Direct Fix** — Auto-upgrade `/huya/<id>` M3U streams to WUP `huya_pc_exe` · per-URL `http-user-agent` forwarding · instant native CCTV direct HLS |
 | v4.0.18 | 2026-12-09 | 🔧 **Fixed HLS/CCTV Green Screen** — IDR keyframe alignment · true `onRenderedFirstFrame` 5s fallback · `cctvchild` → CCTV14 mapping |

@@ -59,4 +59,44 @@ class IptvM3uParserTest {
         assertEquals(4, FocusLockRecyclerView.computeNextVerticalPosition(5, 10, isDown = false))
         assertEquals(0, FocusLockRecyclerView.computeNextVerticalPosition(0, 1, isDown = true))
     }
+
+    @Test
+    fun `extracts http-referer and prioritizes official direct CDN over relay scripts`() {
+        val sample = """
+            #EXTM3U
+            #EXTINF:-1 http-referer="https://api.chinaaudiovisual.cn/" group-title="卫视频道",浙江卫视
+            http://101.35.240.114:88/live.php?id=浙江卫视
+            #EXTINF:-1 group-title="卫视频道",浙江卫视
+            http://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8
+        """.trimIndent()
+        val parsed = IptvM3uParser.parse(sample)
+        assertEquals(1, parsed.size)
+        val ch = parsed.first()
+        assertEquals("http://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8", ch.urls[0])
+        assertEquals(
+            "https://api.chinaaudiovisual.cn/",
+            ch.urlReferers["http://101.35.240.114:88/live.php?id=浙江卫视"]
+        )
+    }
+
+    @Test
+    fun `favorite channel store serializes and deserializes cleanly in order`() {
+        val raw = FavoriteChannelStore.serialize(
+            listOf(
+                " https://tv.cctv.com/live/cctv13/ ",
+                "",
+                "https://live.metshop.top/huya/11342412",
+                "https://tv.cctv.com/live/cctv13/"
+            )
+        )
+        val restored = FavoriteChannelStore.deserialize(raw).toList()
+        assertEquals(
+            listOf(
+                "https://tv.cctv.com/live/cctv13/",
+                "https://live.metshop.top/huya/11342412"
+            ),
+            restored
+        )
+        assertTrue(FavoriteChannelStore.deserialize(null).isEmpty())
+    }
 }

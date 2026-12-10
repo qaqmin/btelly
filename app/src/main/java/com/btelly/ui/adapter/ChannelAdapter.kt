@@ -13,7 +13,8 @@ import com.btelly.R
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
 
 class ChannelAdapter(
-    private val onChannelClick: (Vod) -> Unit
+    private val onChannelClick: (Vod) -> Unit,
+    private val onFavoriteToggle: ((Vod) -> Unit)? = null
 ) : ListAdapter<Vod, ChannelAdapter.VH>(DIFF) {
 
     var currentPlayingUrl: String? = null
@@ -88,6 +89,7 @@ class ChannelAdapter(
                     val vod = getItem(pos)
                     vod.favorite = !vod.favorite
                     notifyItemChanged(pos, PAYLOAD_STATE)
+                    onFavoriteToggle?.invoke(vod)
                     return@setOnKeyListener true
                 }
             }
