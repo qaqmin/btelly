@@ -140,8 +140,9 @@ object IptvSourceRepository {
             loadDefaultCurated(context, forceRefresh)
         }
         val deadHosts = ChannelHealthFilter.loadCachedDeadHosts(context)
+        val deadUrls = ChannelHealthFilter.loadCachedDeadUrls(context)
         val allowIpv6 = ChannelHealthFilter.hasGlobalIpv6()
-        return ChannelHealthFilter.applyFilter(rawGroups, deadHosts, allowIpv6).first
+        return ChannelHealthFilter.applyFilter(rawGroups, deadHosts, allowIpv6, deadUrls).first
     }
 
     private fun loadCustomSubscription(context: Context, customUrl: String, forceRefresh: Boolean): List<Live> {

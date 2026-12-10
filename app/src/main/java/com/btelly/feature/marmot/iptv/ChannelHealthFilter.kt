@@ -31,6 +31,8 @@ object ChannelHealthFilter {
     private const val TAG = "ChannelHealthFilter"
     private const val PREF_NAME = "btelly_channel_health"
     private const val KEY_DEAD_HOSTS = "dead_hosts_v1"
+    private const val KEY_DEAD_URLS = "dead_urls_v1"
+    private const val KEY_DEAD_URLS_UPDATED_AT = "dead_urls_updated_at"
     private const val KEY_UPDATED_AT = "dead_hosts_updated_at"
     private const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
     private const val MAX_CONCURRENCY = 6
@@ -99,6 +101,29 @@ object ChannelHealthFilter {
             .apply()
     }
 
+    fun loadCachedDeadUrls(context: Context): Set<String> {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val updatedAt = prefs.getLong(KEY_DEAD_URLS_UPDATED_AT, 0L)
+        if (updatedAt <= 0L || System.currentTimeMillis() - updatedAt > CACHE_TTL_MS) return emptySet()
+        val raw = prefs.getString(KEY_DEAD_URLS, null) ?: return emptySet()
+        return raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun markDeadUrl(context: Context, url: String) {
+        val clean = url.trim()
+        if (clean.isEmpty() || LivePlatformRegistry.isPlatformUrl(clean)) return
+        val existing = loadCachedDeadUrls(context).toMutableSet()
+        if (existing.add(clean)) {
+            val capped = existing.toList().takeLast(200)
+            context.applicationContext
+                .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_DEAD_URLS, capped.joinToString("\n"))
+                .putLong(KEY_DEAD_URLS_UPDATED_AT, System.currentTimeMillis())
+                .apply()
+        }
+    }
+
     fun clearCache(context: Context) {
         context.applicationContext
             .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -107,7 +132,12 @@ object ChannelHealthFilter {
             .apply()
     }
 
-    fun applyFilter(groups: List<Live>, deadHosts: Set<String>, allowIpv6: Boolean): Pair<List<Live>, Int> {
+    fun applyFilter(
+        groups: List<Live>,
+        deadHosts: Set<String>,
+        allowIpv6: Boolean,
+        deadUrls: Set<String> = emptySet()
+    ): Pair<List<Live>, Int> {
         var removedChannels = 0
         val outGroups = ArrayList<Live>(groups.size)
         for (live in groups) {
@@ -121,6 +151,7 @@ object ChannelHealthFilter {
                 val aliveUrls = origUrls.filter { u ->
                     if (LivePlatformRegistry.isPlatformUrl(u)) return@filter true
                     if (!allowIpv6 && IptvM3uParser.isIpv6Url(u)) return@filter false
+                    if (u in deadUrls) return@filter false
                     val hk = extractHostKey(u)
                     hk == null || hk !in deadHosts
                 }
@@ -182,7 +213,8 @@ object ChannelHealthFilter {
 
         val allDead = cachedDead + newlyDead
         saveDeadHosts(context, allDead)
-        val (filtered, removedCount) = applyFilter(groups, allDead, allowIpv6)
+        val deadUrls = if (forceReprobe) emptySet() else loadCachedDeadUrls(context)
+        val (filtered, removedCount) = applyFilter(groups, allDead, allowIpv6, deadUrls)
         val remaining = filtered.sumOf { it.vods.size }
         AppLog.i(
             TAG,

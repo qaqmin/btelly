@@ -1224,8 +1224,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
 
         listOf("取消" to { dialog.dismiss() }, "下载更新" to {
             dialog.dismiss()
-            val apkUrl = cachedReleaseInfo?.apkUrl
-            if (apkUrl != null) startDownloadApk(apkUrl)
+            val urls = cachedReleaseInfo?.allCandidateApkUrls.orEmpty()
+            if (urls.isNotEmpty()) startDownloadApk(urls)
         }).forEach { (text, action) ->
             actionContainer.addView(ScaledTextView(requireContext()).apply {
                 this.text = text
@@ -1250,7 +1250,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         )
     }
 
-    private fun startDownloadApk(apkUrl: String) {
+    private fun startDownloadApk(apkUrls: List<String>) {
         val px40 = resources.getDimensionPixelSize(R.dimen.px40)
         val px35 = resources.getDimensionPixelSize(R.dimen.px35)
         val px20 = resources.getDimensionPixelSize(R.dimen.px20)
@@ -1336,7 +1336,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
         downloadJob = updateScope.launch {
             try {
                 val apkFile = withContext(Dispatchers.IO) {
-                    ApkUpdater.downloadApkToCache(requireContext(), apkUrl) { progress ->
+                    ApkUpdater.downloadApkToCache(requireContext(), apkUrls) { progress ->
                         view?.post {
                             if (!isAdded) return@post
                             when (progress) {
@@ -1352,6 +1352,10 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>() {
                                 is ApkUpdater.Progress.Done -> {}
                                 is ApkUpdater.Progress.Retrying -> {
                                     progressText.text = "连接失败，正在重试（${progress.attempt}/${progress.maxAttempts}）…"
+                                    progressBar.isIndeterminate = true
+                                }
+                                is ApkUpdater.Progress.SwitchingChannel -> {
+                                    progressText.text = "当前源较慢或受限，切换 ${progress.channelLabel} 备用源…"
                                     progressBar.isIndeterminate = true
                                 }
                             }

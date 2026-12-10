@@ -155,6 +155,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var triedDirectCctvForGen = -1
     private val favoriteUrls = LinkedHashSet<String>()
     private var shownBadgeForGen = -1
+    private var consecutiveAutoSkipCount = 0
+    private val maxConsecutiveAutoSkips = 3
 
     private val cctvQualityProvider = CctvQualityProvider { playCurrent() }
     private var exitTime: Long = 0
@@ -314,6 +316,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
             override fun onRenderedFirstFrame() {
                 hasVideoFrame = true
+                consecutiveAutoSkipCount = 0
                 mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                 binding.progressBar.visibility = View.GONE
                 hideVideoCover()
@@ -340,10 +343,20 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
             override fun onPlayerError(error: PlaybackException) {
                 mainHandler.removeCallbacks(bufferTimeoutRunnable)
-        mainHandler.removeCallbacks(noVideoWatchdogRunnable)
+                mainHandler.removeCallbacks(noVideoWatchdogRunnable)
                 AppLog.e(TAG, "ExoPlayer 播放异常: ${error.errorCodeName} / ${error.message}")
                 val vod = currentVod ?: return
                 mainHandler.removeCallbacks(stallWatchdogRunnable)
+                if (vod.isDirectStream && isNonTransientStreamError(error) && !LivePlatformRegistry.isPlatformUrl(vod.url)) {
+                    val failedUrl = vod.backupUrls.getOrNull(currentDirectLineIndex) ?: vod.url
+                    ChannelHealthFilter.markDeadUrl(this@MarmotLiveActivity, failedUrl)
+                    if (tryNextDirectLine(vod, reason = error.errorCodeName)) {
+                        return
+                    }
+                    if (autoSkipBrokenChannel(vod)) {
+                        return
+                    }
+                }
                 if (vod.isDirectStream && recoverDirectStream(vod, reason = error.errorCodeName)) {
                     return
                 }
@@ -881,6 +894,40 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         player.setMediaSource(mediaSource)
         player.prepare()
         player.playWhenReady = true
+    }
+
+    private fun isNonTransientStreamError(error: PlaybackException): Boolean {
+        val code = error.errorCode
+        if (code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+            code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+            code == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+        ) {
+            return true
+        }
+        val cause = error.cause
+        if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+            return cause.responseCode in setOf(403, 404, 410, 451)
+        }
+        return false
+    }
+
+    private fun autoSkipBrokenChannel(brokenVod: Vod): Boolean {
+        if (consecutiveAutoSkipCount >= maxConsecutiveAutoSkips) {
+            binding.progressBar.visibility = View.GONE
+            Toast.makeText(this, "「${brokenVod.name}」线路已失效，请按方向键切换其他频道", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val group = provinces.firstOrNull { g -> g.vods.any { it.url == brokenVod.url } } ?: return false
+        val idx = group.vods.indexOfFirst { it.url == brokenVod.url }
+        if (idx < 0 || group.vods.size <= 1) return false
+        val nextVod = group.vods[(idx + 1) % group.vods.size]
+        if (nextVod.url == brokenVod.url) return false
+        consecutiveAutoSkipCount++
+        AppLog.w(TAG, "单频道失效，自动跳过: ${brokenVod.name} -> ${nextVod.name} ($consecutiveAutoSkipCount/$maxConsecutiveAutoSkips)")
+        Toast.makeText(this, "「${brokenVod.name}」线路失效，已自动切换至「${nextVod.name}」", Toast.LENGTH_SHORT).show()
+        currentVod = nextVod
+        playCurrent()
+        return true
     }
 
     private fun tryNextDirectLine(vod: Vod, reason: String): Boolean {
