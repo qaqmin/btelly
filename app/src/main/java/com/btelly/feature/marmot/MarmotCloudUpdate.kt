@@ -45,20 +45,21 @@ object MarmotCloudUpdate {
     fun getConfig(): CloudConfig? {
         AppLog.i(TAG, "getConfig: GET $UPDATE_URL")
         return try {
-            val resp = client.newCall(Request.Builder().url(UPDATE_URL).build()).execute()
-            AppLog.i(TAG, "getConfig: code=${resp.code} msg=${resp.message} len=${resp.body?.contentLength() ?: -1}")
-            if (!resp.isSuccessful) {
-                AppLog.w(TAG, "getConfig: 非 2xx，放弃（可能需要明文流量权限或被运营商劫持）")
-                return null
-            }
-            val body = resp.body?.string() ?: run {
-                AppLog.w(TAG, "getConfig: 响应体为空")
-                return null
-            }
-            gson.fromJson(body, CloudConfig::class.java).also {
-                // res 为 null 但 body 非空 → 典型 R8 keep 缺失导致 Gson 反射置 null（非网络问题）。
-                // 打印 body 前缀用于区分「云端未返回 res」与「反射失败」。
-                AppLog.i(TAG, "getConfig: 解析结果 res.version=${it?.res?.version} update=${it?.res?.update}（body 前 120 字符=${body.take(120)}）")
+            client.newCall(Request.Builder().url(UPDATE_URL).build()).execute().use { resp ->
+                AppLog.i(TAG, "getConfig: code=${resp.code} msg=${resp.message} len=${resp.body?.contentLength() ?: -1}")
+                if (!resp.isSuccessful) {
+                    AppLog.w(TAG, "getConfig: 非 2xx，放弃（可能需要明文流量权限或被运营商劫持）")
+                    return null
+                }
+                val body = resp.body?.string() ?: run {
+                    AppLog.w(TAG, "getConfig: 响应体为空")
+                    return null
+                }
+                gson.fromJson(body, CloudConfig::class.java).also {
+                    // res 为 null 但 body 非空 → 典型 R8 keep 缺失导致 Gson 反射置 null（非网络问题）。
+                    // 打印 body 前缀用于区分「云端未返回 res」与「反射失败」。
+                    AppLog.i(TAG, "getConfig: 解析结果 res.version=${it?.res?.version} update=${it?.res?.update}（body 前 120 字符=${body.take(120)}）")
+                }
             }
         } catch (t: Throwable) {
             // 常见：Cleartext HTTP traffic not permitted / UnknownHost / SocketTimeout / SSLHandshake
@@ -114,63 +115,80 @@ object MarmotCloudUpdate {
     private fun downloadAndUnzip(context: Context, url: String, skipFirst: Boolean, version: Int): Boolean {
         AppLog.i(TAG, "downloadAndUnzip: url=$url skipFirst=$skipFirst version=$version")
         return try {
-            val resp = client.newCall(Request.Builder().url(url).build()).execute()
-            AppLog.i(TAG, "downloadAndUnzip: 下载 code=${resp.code} len=${resp.body?.contentLength() ?: -1}")
-            if (!resp.isSuccessful) {
-                AppLog.w(TAG, "downloadAndUnzip: 下载失败 code=${resp.code}")
-                return false
-            }
-            val targetDir = File(context.filesDir, TV_WEB_DIR)
-            if (!targetDir.exists()) targetDir.mkdirs()
-            var entryCount = 0
-            resp.body?.byteStream()?.use { input ->
-                ZipInputStream(input).use { zis ->
-                    // skipFirst 时取首个条目的顶层目录前缀，解压时剥除（参考 FileUtil.unzipFile）
-                    var firstName: String? = null
-                    if (skipFirst) {
-                        val first = zis.nextEntry
-                        if (first != null) {
-                            val idx = first.name.indexOf("/")
-                            firstName = if (idx > 0) first.name.substring(0, idx + 1) else first.name
-                            zis.closeEntry()
-                        }
-                    }
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        var name = entry.name
-                        // 剥除顶层目录前缀
-                        if (firstName != null && name.startsWith(firstName)) {
-                            name = name.substring(firstName.length)
-                        }
-                        if (name.isBlank()) { zis.closeEntry(); entry = zis.nextEntry; continue }
-                        val outFile = File(targetDir, name)
-                        if (entry.isDirectory) {
-                            outFile.mkdirs()
-                        } else {
-                            outFile.parentFile?.mkdirs()
-                            FileOutputStream(outFile).use { out ->
-                                val buf = ByteArray(8192); var n: Int
-                                while (zis.read(buf).also { n = it } > 0) out.write(buf, 0, n)
+            client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                AppLog.i(TAG, "downloadAndUnzip: 下载 code=${resp.code} len=${resp.body?.contentLength() ?: -1}")
+                if (!resp.isSuccessful) {
+                    AppLog.w(TAG, "downloadAndUnzip: 下载失败 code=${resp.code}")
+                    return false
+                }
+                val targetDir = File(context.filesDir, TV_WEB_DIR)
+                if (!targetDir.exists()) targetDir.mkdirs()
+                var entryCount = 0
+                resp.body?.byteStream()?.use { input ->
+                    ZipInputStream(input).use { zis ->
+                        // skipFirst 时取首个条目的顶层目录前缀，解压时剥除（参考 FileUtil.unzipFile）
+                        var firstName: String? = null
+                        if (skipFirst) {
+                            val first = zis.nextEntry
+                            if (first != null) {
+                                val idx = first.name.indexOf("/")
+                                firstName = if (idx > 0) first.name.substring(0, idx + 1) else first.name
+                                zis.closeEntry()
                             }
-                            entryCount++
                         }
-                        zis.closeEntry(); entry = zis.nextEntry
+                        var entry = zis.nextEntry
+                        while (entry != null) {
+                            var name = entry.name
+                            // 剥除顶层目录前缀
+                            if (firstName != null && name.startsWith(firstName)) {
+                                name = name.substring(firstName.length)
+                            }
+                            if (name.isBlank()) { zis.closeEntry(); entry = zis.nextEntry; continue }
+                            val outFile = resolveSafeZipTarget(targetDir, name)
+                            if (outFile == null) {
+                                AppLog.w(TAG, "downloadAndUnzip: 拒绝非法 Zip 路径条目: $name")
+                                zis.closeEntry()
+                                entry = zis.nextEntry
+                                continue
+                            }
+                            if (entry.isDirectory) {
+                                outFile.mkdirs()
+                            } else {
+                                outFile.parentFile?.mkdirs()
+                                FileOutputStream(outFile).use { out ->
+                                    val buf = ByteArray(8192); var n: Int
+                                    while (zis.read(buf).also { n = it } > 0) out.write(buf, 0, n)
+                                }
+                                entryCount++
+                            }
+                            zis.closeEntry(); entry = zis.nextEntry
+                        }
                     }
                 }
+                // 写入新版本号到 update.json
+                val updateJson = gson.toJson(CloudConfig(res = CloudRes(version = version)))
+                File(targetDir, UPDATE_JSON_NAME).writeText(updateJson)
+                // 校验关键文件 tv2.json 是否解压成功（避免半截更新导致频道表损坏）
+                val tvJson = File(targetDir, "js/cctv/tv2.json")
+                AppLog.i(TAG, "downloadAndUnzip: 解压完成 $entryCount 文件，update.json 已写，tv2.json exists=${tvJson.exists()} len=${tvJson.length()}")
+                Log.i(TAG, "tv-web 更新完成，版本 $version")
+                true
             }
-            // 写入新版本号到 update.json
-            val updateJson = gson.toJson(CloudConfig(res = CloudRes(version = version)))
-            File(targetDir, UPDATE_JSON_NAME).writeText(updateJson)
-            // 校验关键文件 tv2.json 是否解压成功（避免半截更新导致频道表损坏）
-            val tvJson = File(targetDir, "js/cctv/tv2.json")
-            AppLog.i(TAG, "downloadAndUnzip: 解压完成 $entryCount 文件，update.json 已写，tv2.json exists=${tvJson.exists()} len=${tvJson.length()}")
-            Log.i(TAG, "tv-web 更新完成，版本 $version")
-            true
         } catch (t: Throwable) {
             // 写入中断/磁盘满/zip 损坏都会走到这里，此时 filesDir 可能残留半截 tv2.json
             AppLog.e(TAG, "下载解压 tv-web.zip 失败: ${t.javaClass.simpleName}: ${t.message}（可能残留半截文件）", t)
             Log.e(TAG, "下载解压 tv-web.zip 失败: ${t.message}", t)
             false
         }
+    }
+
+    /** 防止 Zip Slip 路径穿越：确保解压目标严格位于 targetDir 之内。 */
+    internal fun resolveSafeZipTarget(targetDir: File, entryName: String): File? {
+        if (entryName.isBlank() || entryName.startsWith("/") || entryName.startsWith("\\")) return null
+        val targetCanonical = targetDir.canonicalPath
+        val prefix = if (targetCanonical.endsWith(File.separator)) targetCanonical else "$targetCanonical${File.separator}"
+        val candidate = File(targetDir, entryName)
+        val candidateCanonical = candidate.canonicalPath
+        return if (candidateCanonical.startsWith(prefix)) candidate else null
     }
 }

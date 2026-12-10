@@ -319,8 +319,9 @@ class BiliSecurityCoordinator(
                     val request = okhttp3.Request.Builder()
                         .url("https://api.bilibili.com/x/frontend/finger/spi")
                         .build()
-                    val response = okHttpClient.newCall(request).execute()
-                    val body = response.body?.string().orEmpty()
+                    val body = okHttpClient.newCall(request).execute().use { response ->
+                        response.body?.string().orEmpty()
+                    }
                     val json = JSONObject(body)
                     val data = json.optJSONObject("data") ?: JSONObject()
                     val b3 = data.optString("b_3", "").trim()
@@ -360,8 +361,9 @@ class BiliSecurityCoordinator(
                     .url(url)
                     .post(ByteArray(0).toRequestBody("application/json".toMediaType()))
                     .build()
-                val response = okHttpClient.newCall(request).execute()
-                val body = response.body?.string().orEmpty()
+                val body = okHttpClient.newCall(request).execute().use { response ->
+                    response.body?.string().orEmpty()
+                }
                 val json = JSONObject(body)
                 val data = json.optJSONObject("data") ?: return@runCatching
                 val ticket = data.optString("ticket", "").trim()

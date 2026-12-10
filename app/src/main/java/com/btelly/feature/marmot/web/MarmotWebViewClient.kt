@@ -41,15 +41,37 @@ class MarmotSystemWebViewClient(
         private const val UTF8 = "utf-8"
         /** CCTV 原生播放页（createLivePlayer 自构 HTML）的 baseUrl 标记，用于跳过 tv.user.js 注入。 */
         const val BTELLY_CCTV_NATIVE_MARKER = "btelly-cctv-native"
+        /** 共享独立 client（直播 API 请求不注入 B 站 header），复用连接池。 */
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
+
+        internal fun wrapResponseStream(resp: okhttp3.Response): InputStream? {
+            if (!resp.isSuccessful) {
+                resp.close()
+                return null
+            }
+            val bodyStream = resp.body?.byteStream()
+            if (bodyStream == null) {
+                resp.close()
+                return null
+            }
+            return object : java.io.FilterInputStream(bodyStream) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        resp.close()
+                    }
+                }
+            }
+        }
     }
 
-    /** 独立 client（直播 API 请求不注入 B 站 header）。 */
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
+    private val client: OkHttpClient get() = sharedClient
 
     /** 当前加载的 URL（用于 m3u8 拦截判断 u-link=1）。 */
     private var currentUrl: String? = null
@@ -218,13 +240,13 @@ class MarmotSystemWebViewClient(
     }
 
     private fun httpGetStream(url: String): InputStream? = try {
-        client.newCall(Request.Builder().url(url).get().build()).execute().body?.byteStream()
+        wrapResponseStream(client.newCall(Request.Builder().url(url).get().build()).execute())
     } catch (t: Throwable) { null }
 
     private fun httpGetString(url: String, headers: Map<String, String>): String = try {
         val req = Request.Builder().url(url).apply {
             headers.forEach { (k, v) -> header(k, v) }
         }.get().build()
-        client.newCall(req).execute().body?.string() ?: ""
+        client.newCall(req).execute().use { it.body?.string() ?: "" }
     } catch (t: Throwable) { "" }
 }

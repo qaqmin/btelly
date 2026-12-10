@@ -34,6 +34,13 @@ class MarmotJsBridge(
     companion object {
         private const val TAG = "MarmotJsBridge"
         private const val JS_BRIDGE_NAME = "_api"
+        /** 共享独立 client：复用连接池与线程池，避免每次进入直播页泄漏连接池；不注入 B 站 header。 */
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
     }
 
     interface Callbacks {
@@ -46,13 +53,7 @@ class MarmotJsBridge(
     }
 
     private val gson = GsonHolder.DEFAULT
-    /** 独立 client：读 tv-web 本地资源无需网络；http 请求不注入 B 站 header。 */
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
+    private val client: OkHttpClient get() = sharedClient
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /** JS 桥注册名。 */
@@ -96,7 +97,7 @@ class MarmotJsBridge(
         }
         return try {
             val req = Request.Builder().url(url).apply { applyHeaders(header) }.get().build()
-            client.newCall(req).execute().body?.string() ?: ""
+            client.newCall(req).execute().use { it.body?.string() ?: "" }
         } catch (t: Throwable) {
             Log.w(TAG, "getJson 失败: $url - ${t.message}")
             ""
@@ -116,7 +117,7 @@ class MarmotJsBridge(
             val req = Request.Builder().url(url).apply { applyHeaders(header) }
                 .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
-            client.newCall(req).execute().body?.string() ?: ""
+            client.newCall(req).execute().use { it.body?.string() ?: "" }
         } catch (t: Throwable) {
             Log.w(TAG, "postJson 失败: $url - ${t.message}")
             ""

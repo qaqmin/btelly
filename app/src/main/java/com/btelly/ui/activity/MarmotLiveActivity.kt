@@ -88,6 +88,20 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     companion object {
         private const val TAG = "MarmotLiveActivity"
+        /** 共享直播流 OkHttpClient，避免反复进出频道页创建独立连接池与线程池。 */
+        private val sharedStreamHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .dns(object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> {
+                        return Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+                    }
+                })
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+        }
         private const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
         private const val KEY_NATIVE_SUBTITLE_ENABLED = "marmot_native_subtitle_enabled"
         private const val TAG_FAVORITES = "btelly_favorites"
@@ -232,19 +246,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var exoPlayer: ExoPlayer? = null
     private var snifferWebView: WebView? = null
 
-    private val streamHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .dns(object : Dns {
-                override fun lookup(hostname: String): List<InetAddress> {
-                    return Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
-                }
-            })
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-    }
+    private val streamHttpClient: OkHttpClient get() = sharedStreamHttpClient
 
     override fun getViewBinding(): ActivityMarmotLiveBinding =
         ActivityMarmotLiveBinding.inflate(layoutInflater)
@@ -1492,6 +1494,7 @@ $scriptTags
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
         mainHandler.removeCallbacks(stallWatchdogRunnable)
         mainHandler.removeCallbacks(teenModeTicker)
+        mainHandler.removeCallbacksAndMessages(null)
         stopSnifferWebView()
         snifferWebView?.destroy()
         snifferWebView = null

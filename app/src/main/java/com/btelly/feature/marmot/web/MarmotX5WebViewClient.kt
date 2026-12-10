@@ -34,14 +34,15 @@ class MarmotX5WebViewClient(
     companion object {
         private const val TAG = "MarmotX5WebViewClient"
         private const val UTF8 = "utf-8"
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
     }
 
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
+    private val client: OkHttpClient get() = sharedClient
 
     private var currentUrl: String? = null
 
@@ -180,13 +181,13 @@ class MarmotX5WebViewClient(
             url.contains("player.cntv.cn") || url.contains("default")
 
     private fun httpGetStream(url: String): InputStream? = try {
-        client.newCall(Request.Builder().url(url).get().build()).execute().body?.byteStream()
+        MarmotSystemWebViewClient.wrapResponseStream(client.newCall(Request.Builder().url(url).get().build()).execute())
     } catch (t: Throwable) { null }
 
     private fun httpGetString(url: String, headers: Map<String, String>): String = try {
         val req = Request.Builder().url(url).apply {
             headers.forEach { (k, v) -> header(k, v) }
         }.get().build()
-        client.newCall(req).execute().body?.string() ?: ""
+        client.newCall(req).execute().use { it.body?.string() ?: "" }
     } catch (t: Throwable) { "" }
 }

@@ -162,31 +162,35 @@ object X5TbsDownloader {
                     requestMethod = "GET"
                     connect()
                 }
-                val responseCode = conn.responseCode
-                if (responseCode != 200) {
-                    throw Exception("服务器返回错误: $responseCode")
-                }
-                val total = conn.contentLength.toLong()
-                Log.i(TAG, "X5 内核大小: $total 字节")
-                var downloaded = 0L
-                var lastPercent = -1
-                conn.inputStream.use { input ->
-                    FileOutputStream(file).use { out ->
-                        val buf = ByteArray(8192)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n == -1) break
-                            out.write(buf, 0, n)
-                            downloaded += n
-                            if (total > 0) {
-                                val percent = (downloaded * 100 / total).toInt()
-                                if (percent != lastPercent) {
-                                    callback.onProgress("下载中 $percent%")
-                                    lastPercent = percent
+                try {
+                    val responseCode = conn.responseCode
+                    if (responseCode != 200) {
+                        throw Exception("服务器返回错误: $responseCode")
+                    }
+                    val total = conn.contentLength.toLong()
+                    Log.i(TAG, "X5 内核大小: $total 字节")
+                    var downloaded = 0L
+                    var lastPercent = -1
+                    conn.inputStream.use { input ->
+                        FileOutputStream(file).use { out ->
+                            val buf = ByteArray(8192)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n == -1) break
+                                out.write(buf, 0, n)
+                                downloaded += n
+                                if (total > 0) {
+                                    val percent = (downloaded * 100 / total).toInt()
+                                    if (percent != lastPercent) {
+                                        callback.onProgress("下载中 $percent%")
+                                        lastPercent = percent
+                                    }
                                 }
                             }
                         }
                     }
+                } finally {
+                    conn.disconnect()
                 }
                 // 校验 MD5
                 if (!isDownloaded(context)) {
