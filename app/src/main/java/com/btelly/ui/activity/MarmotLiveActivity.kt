@@ -42,6 +42,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -215,6 +217,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var isProbingDeadLinks = false
     private var usingSystemWebFallback = false
     private var hasVideoFrame = false
+    private var droppedFramesInWindow = 0
+    private var lastDropWindowStartMs = 0L
+    private var decoderRecoverAttemptsForGen = 0
+    private var activeVideoDecoderName: String? = null
     private var activePlayGeneration = 0
     private var sniffResolvedForGen = -1
     @Volatile
@@ -380,6 +386,48 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setLoadControl(loadControl)
             .build()
+
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                activeVideoDecoderName = decoderName
+                AppLog.i(TAG, "视频解码器就绪: $decoderName (${initializationDurationMs}ms)")
+            }
+
+            override fun onDroppedVideoFrames(
+                eventTime: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long
+            ) {
+                val now = System.currentTimeMillis()
+                if (now - lastDropWindowStartMs > 6_000L) {
+                    lastDropWindowStartMs = now
+                    droppedFramesInWindow = 0
+                }
+                droppedFramesInWindow += droppedFrames
+                if (droppedFramesInWindow >= 45 && decoderRecoverAttemptsForGen < 2) {
+                    droppedFramesInWindow = 0
+                    decoderRecoverAttemptsForGen++
+                    AppLog.w(TAG, "检测到视频连续异常丢帧(decoder=$activeVideoDecoderName)，触发自动重建解码器")
+                    recoverCorruptedVideoDecoder("连续丢帧异常")
+                }
+            }
+
+            override fun onVideoCodecError(
+                eventTime: AnalyticsListener.EventTime,
+                videoCodecError: Exception
+            ) {
+                AppLog.e(TAG, "视频解码器异常(${activeVideoDecoderName}): ${videoCodecError.message}")
+                if (decoderRecoverAttemptsForGen < 2) {
+                    decoderRecoverAttemptsForGen++
+                    recoverCorruptedVideoDecoder("解码器异常")
+                }
+            }
+        })
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1010,18 +1058,23 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val lower = streamUrl.lowercase()
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
         hasVideoFrame = false
+        droppedFramesInWindow = 0
+        lastDropWindowStartMs = System.currentTimeMillis()
         mainHandler.removeCallbacks(noVideoWatchdogRunnable)
         val retryCount = if ((currentVod?.backupUrls?.size ?: 0) > 1) 1 else 2
         val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(retryCount)
+        val tsFlags = DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
         val mediaSource = if (lower.contains(".m3u8") || lower.contains("hls") || lower.contains("/live.php")) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             HlsMediaSource.Factory(dataSourceFactory)
-                .setExtractorFactory(DefaultHlsExtractorFactory())
+                .setExtractorFactory(DefaultHlsExtractorFactory(tsFlags, /* exposeCea608WhenPresent = */ true))
                 .setAllowChunklessPreparation(false)
                 .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItemBuilder.build())
         } else {
-            DefaultMediaSourceFactory(dataSourceFactory)
+            val extractorsFactory = DefaultExtractorsFactory().setTsExtractorFlags(tsFlags)
+            DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
                 .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItemBuilder.build())
         }
@@ -2247,6 +2300,30 @@ $scriptTags
         }
         currentVod = target
         playCurrent()
+    }
+
+    private fun recoverCorruptedVideoDecoder(reason: String) {
+        val vod = currentVod ?: return
+        if (!decoderSoftPreferred && decoderRecoverAttemptsForGen >= 1) {
+            decoderSoftPreferred = true
+            Toast.makeText(this, "检测到硬件解码异常（$reason），已自动切换软解兼容模式", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "正在重置视频解码器（$reason）...", Toast.LENGTH_SHORT).show()
+        }
+        exoPlayer?.release()
+        exoPlayer = null
+        initNativePlayer()
+        if (vod.isDirectStream) {
+            val url = vod.backupUrls.getOrNull(currentDirectLineIndex) ?: vod.url
+            playNativeStream(
+                streamUrl = url,
+                referer = vod.urlReferers[url] ?: currentDirectReferer,
+                origin = currentDirectOrigin,
+                userAgent = vod.urlUserAgents[url] ?: currentDirectUserAgent
+            )
+        } else {
+            playCurrent()
+        }
     }
 
     private fun toggleDecoderMode() {

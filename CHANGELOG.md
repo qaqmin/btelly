@@ -1,5 +1,11 @@
 # 更新日志
 
+## v4.0.27 (2026-12-11)
+- **修复电视直播长时观看硬解花屏与绿屏问题（同步自 LiveTelly `v1.5.2` 当贝真机实测验证修复）**：
+  - **修复 TS / HLS H.264 帧边界切分**：为 `DefaultHlsExtractorFactory` 与 `DefaultExtractorsFactory` 统一注入 `FLAG_DETECT_ACCESS_UNITS | FLAG_ALLOW_NON_IDR_KEYFRAMES`，消除全志 `cedarc` 等硬件解码器因多 Slice / 隔行场切分异常导致的 `H264CheckNewFrame` 报错、马赛克花屏与绿屏。
+  - **新增视频解码器健康看门狗（`AnalyticsListener`）**：监测连续异常丢帧（6 秒窗口 >= 45 帧）与 `onVideoCodecError`，异常时自动重建解码器或降级至软解兼容模式。
+- **发布产物**：`BTelly-v4.0.27-release.apk`（`24.57 MB`，SHA-256 `619f5045a5eee2a0fc2a1822132a04c94f0afe5c15aa83a083e9ce24cfeb749b`）。
+
 ## v4.0.26 (2026-12-11)
 - **全量同步视界频道 (LiveTelly v1.5.1) 真机实测通过的电视直播升级（`MarmotLiveActivity`）**：
   - **影院级 TV 直播 UI 与低延迟调优**：黑曜石毛玻璃底部 OSD（含实时 EPG 节目进度条）、双栏分组/频道抽屉（内置当前节目预告）、底部悬浮快捷 MENU 栏、遥控器 `0–9` 数字直达选台、`KEYCODE_LAST_CHANNEL` 上一台回跳，以及 `IptvCacheStore` 6 小时本地磁盘缓存秒开。
