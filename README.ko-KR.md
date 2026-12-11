@@ -105,6 +105,10 @@ MVVM + Koin 아키텍처와 청록빛 계열의 다크 자체 디자인 언어�
 기기 정보 & 업데이트 확인
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+### v4.0.25 (2026-12-11) — CCTV 스트림 정밀 필터 및 만료 콜백 차단
+- `CctvSniffFilter`를 추가하여 URL 경로 끝의 `.m3u8`만 허용하고 `p.data.cctv.com` 등 통계 요청 오탐을 차단했습니다.
+- `sniffTargetGeneration` 가드로 채널 전환 후 이전 WebView 콜백이 하드웨어 디코딩 재생을 방해하지 않도록 수정했습니다.
+
 ## 🆕 v4.0.22 — 대규모 불통 링크 정리 및 기기 네트워크 기반 저빈도 헬스 필터
 
 - **검증된 불통 IPTV 호스트 32곳 일괄 제거**: SSL 오류·타임아웃·403/404/500 노드를 정리하고 후야 룸은 공식 WUP 직결을 유지합니다.

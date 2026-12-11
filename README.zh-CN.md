@@ -110,6 +110,10 @@ MVVM + Koin 架构，青碧深色自有设计语言。专为电视遥控器与�
 关于本机 & 检查更新
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
+### v4.0.25 (2026-12-11) — 央视嗅探精准过滤与防过期回调抢占
+- 新增 `CctvSniffFilter` 路径级 `.m3u8` 校验，屏蔽 `p.data.cctv.com` 等埋点请求误拦截。
+- 新增 `sniffTargetGeneration` 代数锁，切入直连硬解或切台后彻底隔离旧 WebView 残留回调。
+
 ## 🆕 v4.0.22 — 大规模死链清洗与本机网络低频限速健康探测
 
 - **集中剔除 32 个已验证失效主机**：批量清除 SSL 损坏、超时、403/404/500 失效 IPTV 节点，同时保留虎牙房间号走官方 WUP 长连接。

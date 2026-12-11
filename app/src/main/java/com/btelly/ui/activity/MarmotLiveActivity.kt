@@ -49,6 +49,7 @@ import com.btelly.core.common.log.AppLog
 import com.btelly.core.ui.base.BaseActivity
 import com.btelly.databinding.ActivityMarmotLiveBinding
 import com.btelly.feature.marmot.MarmotCloudUpdate
+import com.btelly.feature.marmot.CctvSniffFilter
 import com.btelly.feature.marmot.MarmotLiveData
 import com.btelly.feature.marmot.domain.HzItem
 import com.btelly.feature.marmot.domain.MarmotModels.Live
@@ -162,6 +163,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var hasVideoFrame = false
     private var activePlayGeneration = 0
     private var sniffResolvedForGen = -1
+    @Volatile
+    private var sniffTargetGeneration = -1
     private var lastObservedPositionMs = -1L
     private var consecutiveStallTicks = 0
     private var autoRecoverAttempts = 0
@@ -484,16 +487,18 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                if (usingSystemWebFallback) {
+                val targetGen = sniffTargetGeneration
+                if (usingSystemWebFallback || targetGen <= 0 || targetGen != activePlayGeneration) {
                     return super.shouldInterceptRequest(view, request)
                 }
                 val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
                 val lower = url.lowercase()
-                // 捕获官方视频 HLS 播放列表，过滤纯音频与广告流
-                if (lower.contains(".m3u8") && !lower.contains("/audio/") && !lower.contains("ad.")) {
-                    val gen = activePlayGeneration
+                // 仅捕获真实路径以 .m3u8 结尾的官方 HLS 流，彻底忽略埋点/音频/广告请求
+                if (CctvSniffFilter.isRealHlsStreamUrl(url)) {
+                    val gen = targetGen
                     if (sniffResolvedForGen != gen) {
                         sniffResolvedForGen = gen
+                        sniffTargetGeneration = -1
                         val headers = request.requestHeaders?.toMap().orEmpty()
                         val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
                         AppLog.i(TAG, "嗅探到 CCTV 官方 HLS 流: ${url.take(120)}")
@@ -527,6 +532,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     }
 
     private fun stopSnifferWebView() {
+        sniffTargetGeneration = -1
         snifferWebView?.let { wv ->
             runCatching {
                 wv.stopLoading()
@@ -845,6 +851,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             AppLog.i(TAG, "playCurrent[CCTV官网嗅探硬解]: channelId=$channelId quality=${cctvQualityProvider.current.label}")
             val baseUrl = "https://tv.cctv.com/live/$channelId/m/#btelly-cctv-native"
             val html = buildCctvPlayerHtml(channelId, cctvQualityProvider.current.br)
+            sniffTargetGeneration = gen
             mainHandler.postDelayed(sniffTimeoutRunnable, SNIFF_TIMEOUT_MS)
             snifferWebView?.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
         } else {
