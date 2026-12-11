@@ -9,15 +9,28 @@
     android:focusableInTouchMode="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="12dp">
+    android:paddingStart="12dp"
+    android:paddingTop="11dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="11dp">
 
     <TextView
         android:id="@+id/group_name"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_weight="1"
         android:ellipsize="end"
         android:gravity="center_vertical"
         android:maxLines="1"
-        android:textColor="@android:color/white"
-        android:textSize="16sp" />
+        android:textColor="#F1F5F9"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/group_count"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:fontFamily="monospace"
+        android:textColor="#64748B"
+        android:textSize="12sp" />
 </LinearLayout>

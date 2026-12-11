@@ -28,6 +28,7 @@ class GroupAdapter(
 
     inner class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val name: TextView = itemView.findViewById(R.id.group_name)
+        val count: TextView = itemView.findViewById(R.id.group_count)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -46,12 +47,15 @@ class GroupAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = getItem(position)
         holder.name.text = item.name
+        holder.count.text = item.vods.size.toString()
         holder.itemView.isSelected = (position == currentSelected)
 
         holder.itemView.setOnFocusChangeListener { _, hasFocus ->
             val pos = holder.bindingAdapterPosition
             if (hasFocus && pos != RecyclerView.NO_POSITION) {
                 currentSelected = pos
+                // 电视端旗舰体验：聚焦分组即实时联动预览右侧频道列表
+                onGroupClick(pos, getItem(pos))
             }
         }
 
@@ -67,7 +71,6 @@ class GroupAdapter(
             }
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    // 先确保右侧频道已切换到当前聚焦分组再移交焦点
                     onGroupClick(pos, getItem(pos))
                     channelRecyclerView?.post {
                         channelRecyclerView?.scrollToPosition(0)
@@ -87,7 +90,8 @@ class GroupAdapter(
         private const val PAYLOAD_SELECTION = "selection"
         private val DIFF = object : DiffUtil.ItemCallback<Live>() {
             override fun areItemsTheSame(o: Live, n: Live) = o.tag == n.tag
-            override fun areContentsTheSame(o: Live, n: Live) = o.name == n.name && o.tag == n.tag
+            override fun areContentsTheSame(o: Live, n: Live) =
+                o.name == n.name && o.tag == n.tag && o.vods.size == n.vods.size
         }
     }
 }

@@ -1,5 +1,14 @@
 # 更新日志
 
+## v4.0.26 (2026-12-11)
+- **全量同步视界频道 (LiveTelly v1.5.1) 真机实测通过的电视直播升级（`MarmotLiveActivity`）**：
+  - **影院级 TV 直播 UI 与低延迟调优**：黑曜石毛玻璃底部 OSD（含实时 EPG 节目进度条）、双栏分组/频道抽屉（内置当前节目预告）、底部悬浮快捷 MENU 栏、遥控器 `0–9` 数字直达选台、`KEYCODE_LAST_CHANNEL` 上一台回跳，以及 `IptvCacheStore` 6 小时本地磁盘缓存秒开。
+  - **全天 EPG 节目单与回看协议（`EpgRepository` + `CatchupProtocol`）**：优先接入实机验证高速稳定的 `epg.51zmt.top` 主源并保留多源兜底与强制重试；支持遥控器 `GUIDE` 键或 MENU 内「📅 今日节目单 / 回看」浏览全天节目表，并对支持 `catchup` / `playseek` 的 IPTV 源一键回看。
+  - **多线并发测速、硬/软解切换与分组管理**：新增 `StreamSpeedTester` 并发 TTFB 测速优选线路、卡顿自动切源、硬解/软解优先切换，以及 `GroupPreferenceStore` 频道分组置顶与隐藏管理。
+  - **局域网手机控制台与一键 JSON 备份恢复（`LanM3uServer` + `AppConfigBackup`）**：手机扫码访问 `:8989` 即可搜台、遥控切台、管理多条 M3U 订阅源、调整分组置顶/隐藏，并一键导出/还原 `btelly-live-backup.json` 直播配置。
+  - **完整保留 B视机特性**：保留 `TeenModeTimer` 青少年防沉迷计时与公益休息提示；补齐 R8 ProGuard 规则与 7 套直播模块单元测试并全部通过。
+- **发布产物**：`BTelly-v4.0.26-release.apk`（`24.57 MB`，SHA-256 `710d03c521ef3aab46506d8cf6e1f37112e6cd37b667f9043661930a0edfea06`）。
+
 ## v4.0.25 (2026-12-11) — 央视嗅探精准过滤与防过期 WebView 回调抢占
 
 - **新增路径级 HLS 过滤器（`CctvSniffFilter`）**：严格校验 URL 路径（而非查询参数）以 `.m3u8` 结尾，拦截 `p.data.cctv.com` 等统计埋点与广告域名，根治央视埋点参数携带 `.m3u8` 触发 `ERROR_CODE_PARSING_MANIFEST_MALFORMED` 导致正在播放的硬解流异常回退网页的问题。

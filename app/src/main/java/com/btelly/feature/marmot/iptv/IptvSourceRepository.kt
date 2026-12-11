@@ -2,6 +2,8 @@
 package com.btelly.feature.marmot.iptv
 
 import android.content.Context
+import com.google.gson.reflect.TypeToken
+import com.btelly.core.common.json.GsonHolder
 import com.btelly.core.common.log.AppLog
 import com.btelly.feature.marmot.domain.MarmotModels.Live
 import com.btelly.feature.marmot.domain.MarmotModels.Vod
@@ -18,6 +20,8 @@ object IptvSourceRepository {
     private const val TAG = "IptvSourceRepository"
     private const val PREF_NAME = "btelly_channel_source"
     private const val KEY_CUSTOM_M3U_URL = "custom_m3u_url"
+    private const val KEY_SAVED_SOURCES_JSON = "saved_m3u_sources_json"
+    private const val LOCAL_UPLOADED_SENTINEL = "local://uploaded.m3u"
 
     private const val CACHE_FILE_DEFAULT = "btelly_v422_default.m3u"
     private const val CACHE_FILE_CUSTOM = "btelly_v422_custom.m3u"
@@ -102,6 +106,47 @@ object IptvSourceRepository {
             .build()
     }
 
+
+    data class SavedM3uSource(
+        val name: String = "",
+        val url: String = ""
+    )
+
+    fun listSavedSources(context: Context): List<SavedM3uSource> {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SAVED_SOURCES_JSON, "")
+            .orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val type = object : TypeToken<List<SavedM3uSource>>() {}.type
+            GsonHolder.DEFAULT.fromJson<List<SavedM3uSource>>(raw, type).orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    fun addOrUpdateSavedSource(context: Context, name: String, url: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isEmpty()) return
+        val cleanName = name.trim().ifEmpty { cleanUrl.substringAfterLast('/').ifBlank { "自定义源" }.take(24) }
+        val current = listSavedSources(context).filterNot { it.url.equals(cleanUrl, ignoreCase = true) }.toMutableList()
+        current.add(0, SavedM3uSource(cleanName, cleanUrl))
+        val trimmed = current.take(12)
+        context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SAVED_SOURCES_JSON, GsonHolder.DEFAULT.toJson(trimmed))
+            .apply()
+    }
+
+    fun removeSavedSource(context: Context, url: String) {
+        val remaining = listSavedSources(context).filterNot { it.url.equals(url.trim(), ignoreCase = true) }
+        context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SAVED_SOURCES_JSON, GsonHolder.DEFAULT.toJson(remaining))
+            .apply()
+    }
+
     fun getCustomM3uUrl(context: Context): String {
         return context.applicationContext
             .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -117,7 +162,21 @@ object IptvSourceRepository {
             .edit()
             .putString(KEY_CUSTOM_M3U_URL, cleaned)
             .apply()
+        if (cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true)) {
+            addOrUpdateSavedSource(context, "", cleaned)
+        }
         clearCache(context)
+    }
+
+    fun saveUploadedM3uContent(context: Context, rawM3u: String) {
+        val cleaned = rawM3u.trim()
+        if (cleaned.isEmpty()) return
+        context.applicationContext
+            .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CUSTOM_M3U_URL, LOCAL_UPLOADED_SENTINEL)
+            .apply()
+        runCatching { File(context.filesDir, CACHE_FILE_CUSTOM).writeText(cleaned) }
     }
 
     fun clearCache(context: Context) {
@@ -147,6 +206,10 @@ object IptvSourceRepository {
 
     private fun loadCustomSubscription(context: Context, customUrl: String, forceRefresh: Boolean): List<Live> {
         val cacheFile = File(context.filesDir, CACHE_FILE_CUSTOM)
+        if (customUrl == LOCAL_UPLOADED_SENTINEL) {
+            val localRaw = runCatching { if (cacheFile.exists()) cacheFile.readText() else "" }.getOrDefault("")
+            return if (localRaw.isBlank()) emptyList() else buildLiveGroups(IptvM3uParser.parse(localRaw))
+        }
         val cached = if (!forceRefresh && cacheFile.exists() &&
             System.currentTimeMillis() - cacheFile.lastModified() < CACHE_TTL_MS
         ) {

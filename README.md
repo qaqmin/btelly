@@ -108,7 +108,7 @@ Video detail
 About & update check
 <img width="960" height="540" alt="about" src="screenshots/about.png" />
 
-### v4.0.25 (2026-12-11) — Strict CCTV HLS Sniff Filter & Stale Callback Guard
+### v4.0.26 (2026-12-11) — Strict CCTV HLS Sniff Filter & Stale Callback Guard
 - Added `CctvSniffFilter` to require `.m3u8` strictly on URL path and block CCTV telemetry/analytics hosts (`p.data.cctv.com`, etc.).
 - Added `sniffTargetGeneration` guard so stale WebView teardown callbacks can never hijack active hardware-decoded streams.
 

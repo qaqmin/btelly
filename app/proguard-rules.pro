@@ -124,3 +124,12 @@
 # X5 运行时依赖的隐藏类
 -dontwarn com.tencent.smtt.**
 -dontwarn com.tencent.tbs.**
+
+# LiveTelly-synced Marmot TV Live models (Gson reflection)
+-keep class com.btelly.feature.marmot.epg.** { *; }
+-keep class com.btelly.feature.marmot.iptv.IptvCacheStore$CachePayload { *; }
+-keep class com.btelly.feature.marmot.iptv.IptvSourceRepository$SavedM3uSource { *; }
+-keep class com.btelly.feature.marmot.iptv.LanM3uServer$RemoteChannelItem { *; }
+-keep class com.btelly.feature.marmot.iptv.LanM3uServer$RemoteSourcesState { *; }
+-keep class com.btelly.feature.marmot.iptv.LanM3uServer$RemoteGroupItem { *; }
+-keep class com.btelly.feature.marmot.iptv.AppConfigBackup$BackupPayload { *; }

@@ -8,7 +8,7 @@
     android:clickable="true"
     android:focusable="true">
 
-    <!-- WebView 容器：直播页面在此渲染 -->
+    <!-- 1x1 无头系统 WebView 容器（CCTV 官网流嗅探 & 兜底） -->
     <FrameLayout
         android:id="@+id/webview_wrapper"
         android:layout_width="1dp"
@@ -17,6 +17,7 @@
         android:focusable="false"
         android:clickable="false" />
 
+    <!-- Media3 原生硬件解码播放画布 -->
     <androidx.media3.ui.PlayerView
         android:id="@+id/native_player_view"
         android:layout_width="match_parent"
@@ -27,7 +28,7 @@
         app:resize_mode="fit"
         app:shutter_background_color="@color/black" />
 
-    <!-- 全黑遮罩：非 CCTV 整页劫持加载期间盖住官网网页，视频就绪后移除，避免网页 UI 闪现 -->
+    <!-- 加载遮罩层 -->
     <View
         android:id="@+id/video_cover"
         android:layout_width="match_parent"
@@ -37,7 +38,7 @@
         android:focusable="false"
         android:visibility="gone" />
 
-    <!-- 全屏视频容器（部分直播页 onShowCustomView 用） -->
+    <!-- 全屏视频容器 -->
     <FrameLayout
         android:id="@+id/fullscreen_container"
         android:layout_width="match_parent"
@@ -45,86 +46,392 @@
         android:background="@color/black"
         android:visibility="gone" />
 
-    <!-- 加载进度转圈 -->
-    <ProgressBar
-        android:id="@+id/progress_bar"
-        android:layout_width="@dimen/px100"
-        android:layout_height="@dimen/px100"
-        android:layout_gravity="center"
-        android:layout_marginTop="@dimen/px60"
-        android:visibility="gone" />
-
-    <!-- 加载状态文字（遮罩层上的加载进度提示） -->
-    <TextView
-        android:id="@+id/video_cover_text"
+    <!-- 精致居中加载胶囊 -->
+    <LinearLayout
+        android:id="@+id/buffering_pill"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:layout_marginTop="@dimen/px200"
-        android:background="@drawable/transparent_black_bg"
-        android:paddingStart="@dimen/px30"
-        android:paddingTop="@dimen/px15"
-        android:paddingEnd="@dimen/px30"
-        android:paddingBottom="@dimen/px15"
-        android:textColor="@android:color/white"
-        android:textSize="@dimen/px32"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:background="@drawable/bg_buffering_pill"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="12dp"
+        android:visibility="gone">
 
-    <!-- 当前频道名提示（切台时短暂显示） -->
+        <ProgressBar
+            android:id="@+id/progress_bar"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:indeterminateTint="#38BDF8"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/video_cover_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:textColor="#F5F7FA"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 兼容保留的居中简短提示（如画面比例切换等） -->
     <TextView
         android:id="@+id/live_name"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/transparent_black_bg"
-        android:paddingStart="@dimen/px35"
-        android:paddingTop="@dimen/px20"
-        android:paddingEnd="@dimen/px35"
-        android:paddingBottom="@dimen/px20"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="28dp"
+        android:background="@drawable/bg_buffering_pill"
+        android:paddingStart="22dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="22dp"
+        android:paddingBottom="10dp"
         android:textColor="@android:color/white"
-        android:textSize="@dimen/px35"
+        android:textSize="18sp"
         android:textStyle="bold"
         android:visibility="gone" />
 
-    <!-- 频道列表浮层（对标参考 menu_dual_column：左分组140dp + 右频道300dp + 空白关闭区） -->
+    <!-- 右上角遥控器数字键直达换台浮层（0-9） -->
+    <LinearLayout
+        android:id="@+id/number_zap_box"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="28dp"
+        android:layout_marginEnd="36dp"
+        android:background="@drawable/bg_number_pad_overlay"
+        android:gravity="end"
+        android:minWidth="148dp"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/number_zap_digits"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textColor="#38BDF8"
+            android:textSize="34sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/number_zap_preview"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#E2E8F0"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- 底部影院级频道信息条（Live OSD Info Bar） -->
+    <LinearLayout
+        android:id="@+id/osd_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="36dp"
+        android:layout_marginEnd="36dp"
+        android:layout_marginBottom="28dp"
+        android:background="@drawable/bg_osd_cinema_bar"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="14dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- 频道号胶囊 -->
+            <TextView
+                android:id="@+id/osd_channel_num"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_osd_pill_accent"
+                android:fontFamily="monospace"
+                android:paddingStart="10dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp"
+                android:text="001"
+                android:textColor="#7DD3FC"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <!-- 频道主标题与分组 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/osd_channel_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#FFFFFF"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/osd_channel_meta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- 右侧画质 / 线路 / 编码徽章与实时时钟 -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/osd_badge_res"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_osd_pill_accent"
+                    android:paddingStart="8dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="3dp"
+                    android:textColor="#7DD3FC"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/osd_badge_codec"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_osd_pill_meta"
+                    android:paddingStart="8dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="3dp"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/osd_badge_line"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_osd_pill_meta"
+                    android:paddingStart="8dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="3dp"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/osd_clock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:fontFamily="monospace"
+                    android:textColor="#E2E8F0"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- EPG 电子节目单当前/下档信息与进度条（v1.2.0） -->
+        <LinearLayout
+            android:id="@+id/osd_epg_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/osd_epg_now"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#E2E8F0"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/osd_epg_next"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/osd_epg_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:layout_marginTop="5dp"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/bg_epg_progress" />
+        </LinearLayout>
+
+        <!-- 底部遥控快捷键提示条 -->
+        <TextView
+            android:id="@+id/osd_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="OK 选台  ·  ↑↓ 切台  ·  ←→ 换组  ·  0-9 数字直达  ·  MENU 快捷设置"
+            android:textColor="#64748B"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 双栏影院玻璃频道抽屉（OK 键弹出） -->
     <LinearLayout
         android:id="@+id/menu_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#00000000"
+        android:background="#33000000"
         android:clickable="true"
         android:focusable="true"
         android:orientation="horizontal"
         android:visibility="gone">
 
-        <!-- 左侧：分组列表（央视/卫视/地方台...）FocusLockRecyclerView 防焦点溢出 -->
-        <com.btelly.core.ui.focus.FocusLockRecyclerView
-            android:id="@+id/group_list"
-            android:layout_width="140dp"
+        <!-- 左侧：分组栏 -->
+        <LinearLayout
+            android:layout_width="176dp"
             android:layout_height="match_parent"
-            android:background="#CC000000"
-            android:clipToPadding="false"
-            android:descendantFocusability="afterDescendants"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:overScrollMode="never"
-            android:padding="8dp" />
+            android:background="@drawable/bg_drawer_group_panel"
+            android:orientation="vertical">
 
-        <!-- 右侧：频道列表 -->
-        <com.btelly.core.ui.focus.FocusLockRecyclerView
-            android:id="@+id/channel_list"
-            android:layout_width="300dp"
+            <TextView
+                android:id="@+id/drawer_group_header"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="16dp"
+                android:paddingTop="18dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="12dp"
+                android:text="B视机直播"
+                android:textColor="#7DD3FC"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#2638BDF8" />
+
+            <com.btelly.core.ui.focus.FocusLockRecyclerView
+                android:id="@+id/group_list"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:descendantFocusability="afterDescendants"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:overScrollMode="never"
+                android:padding="10dp" />
+        </LinearLayout>
+
+        <!-- 分隔细线 -->
+        <View
+            android:layout_width="1dp"
             android:layout_height="match_parent"
-            android:background="#AA000000"
-            android:clipToPadding="false"
-            android:descendantFocusability="afterDescendants"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:overScrollMode="never"
-            android:padding="8dp" />
+            android:background="#2638BDF8" />
 
-        <!-- 右侧空白区：点击关闭菜单 -->
+        <!-- 右侧：频道栏 -->
+        <LinearLayout
+            android:layout_width="340dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_drawer_channel_panel"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="18dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp">
+
+                <TextView
+                    android:id="@+id/drawer_channel_header"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="频道列表"
+                    android:textColor="#F5F7FA"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="→ 收藏"
+                    android:textColor="#64748B"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#1FFFFFFF" />
+
+            <com.btelly.core.ui.focus.FocusLockRecyclerView
+                android:id="@+id/channel_list"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:descendantFocusability="afterDescendants"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:overScrollMode="never"
+                android:padding="10dp" />
+        </LinearLayout>
+
+        <!-- 右侧空白区：点击关闭抽屉 -->
         <FrameLayout
             android:id="@+id/menu_blank_area"
             android:layout_width="0dp"
@@ -134,17 +441,30 @@
             android:clickable="true" />
     </LinearLayout>
 
-    <!-- 画质选择浮层（菜单键弹出，横向列表） -->
+    <!-- 底部浮空快捷菜单（MENU 键弹出） -->
     <LinearLayout
         android:id="@+id/quality_container"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="@dimen/px80"
-        android:background="#F0222222"
-        android:orientation="horizontal"
-        android:padding="@dimen/px20"
+        android:layout_marginStart="28dp"
+        android:layout_marginEnd="28dp"
+        android:layout_marginBottom="36dp"
+        android:background="@drawable/bg_menu_dock"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="16dp"
         android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="快捷菜单  ·  左右选择，OK 确认"
+            android:textColor="#94A3B8"
+            android:textSize="13sp" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/quality_list"

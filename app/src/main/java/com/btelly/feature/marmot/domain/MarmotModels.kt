@@ -28,5 +28,7 @@ object MarmotModels {
         @Transient var isDirectStream: Boolean = false
         @Transient var urlUserAgents: MutableMap<String, String> = mutableMapOf()
         @Transient var urlReferers: MutableMap<String, String> = mutableMapOf()
+        @Transient var catchupMode: String = ""
+        @Transient var catchupSource: String = ""
     }
 }
