@@ -58,8 +58,8 @@ android {
         buildConfigField("String", "REPO_URL", "\"https://github.com/qaqmin/btelly\"")
         minSdk = 23
         targetSdk = 35
-        versionCode = 128
-        versionName = "4.0.27"
+        versionCode = 129
+        versionName = "4.0.28"
 
         // 基因哨兵：作者标识编入 BuildConfig（随 APK 分发，反编译可见）
         buildConfigField("String", "BT_AUTHOR_ID", "\"qaqmin\"")
@@ -333,6 +333,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.2")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.1.5")
 }

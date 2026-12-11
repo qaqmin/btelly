@@ -133,3 +133,4 @@
 -keep class com.btelly.feature.marmot.iptv.LanM3uServer$RemoteSourcesState { *; }
 -keep class com.btelly.feature.marmot.iptv.LanM3uServer$RemoteGroupItem { *; }
 -keep class com.btelly.feature.marmot.iptv.AppConfigBackup$BackupPayload { *; }
+-keep class com.btelly.feature.marmot.cinema.** { *; }

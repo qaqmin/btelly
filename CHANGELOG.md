@@ -1,5 +1,11 @@
 # 更新日志
 
+## v4.0.28 (2026-12-11)
+- **电视直播页内置「🎬 视界影院」（同步自 LiveTelly `v1.6.2` 当贝真机实测验证）**：
+  - 在电视直播页按 `MENU` 选择 **「🎬 视界影院」** 即可进入点播，优先直连 **央视网（CNTV）官方公开免费片库**（`manifest.hls_h5e_url` 720p/1080p 国内 CDN 秒播），涵盖 **国内精选**（10 部《航拍中国》《舌尖上的中国》《河西走廊》《大国重器》《如果国宝会说话》《三国演义》《红楼梦》等）、**央视热剧 / 经典动画**（支持选集）、**纪录片库**、**影视专题**、**🔍 中文搜片**，并保留 **海外公版**（Internet Archive）与 `iptv-org` 公开影视轮播源一键订阅。
+  - 完整遥控器点播播控：`←/→` 快退/快进 15 秒、`OK` 暂停/继续、影院级进度 OSD、每部影片自动断点续播（`VodProgressStore`），按 `BACK` 一键返回电视直播。
+- **发布产物**：`BTelly-v4.0.28-release.apk`（`24.59 MB`，SHA-256 `09613bab5490906f5697d40b8d21a46c98810e44e46658fc4b24523df13be06c`）。
+
 ## v4.0.27 (2026-12-11)
 - **修复电视直播长时观看硬解花屏与绿屏问题（同步自 LiveTelly `v1.5.2` 当贝真机实测验证修复）**：
   - **修复 TS / HLS H.264 帧边界切分**：为 `DefaultHlsExtractorFactory` 与 `DefaultExtractorsFactory` 统一注入 `FLAG_DETECT_ACCESS_UNITS | FLAG_ALLOW_NON_IDR_KEYFRAMES`，消除全志 `cedarc` 等硬件解码器因多 Slice / 隔行场切分异常导致的 `H264CheckNewFrame` 报错、马赛克花屏与绿屏。
